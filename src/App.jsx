@@ -107,7 +107,7 @@ function issueCategory(issue) {
   return null
 }
 
-const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions, openSiteMenuId, closeWebsiteActions, summaryFilter, setSummaryFilter, issueFilter, setIssueFilter, progressFilter, progressFilterCount, selectedIds, onToggleMark, onOpenPaused }) {
+const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions, openSiteMenuId, closeWebsiteActions, summaryFilter, setSummaryFilter, issueFilter, setIssueFilter, progressFilter, progressFilterCount, selectedIds, onToggleMark, onSelectVisible, onOpenPaused }) {
   const markedIds = new Set(selectedIds)
   const rows = websites.map((website, index) => {
     const check = website.active ? website.lastCheck : null
@@ -164,6 +164,10 @@ const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions
       <span className="bad" style={{ flexGrow: issueCount }} />
       <span className="none" style={{ flexGrow: Math.max(0, rows.length - healthyCount - issueCount) }} />
     </div>
+    <label className="results-select-all">
+      <input className="site-select" type="checkbox" aria-label="Select all websites shown" checked={visibleRows.length > 0 && visibleRows.every(({ website }) => markedIds.has(website._id))} disabled={loading || visibleRows.length === 0} onChange={(event) => onSelectVisible(visibleRows.map(({ website }) => website._id), event.target.checked)} />
+      <span>Select all shown ({visibleRows.length})</span>
+    </label>
     <div className="results-toolbar">
       <label className="issue-filter-control">
         <span>Filter by issue</span>
@@ -188,11 +192,9 @@ const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions
           : status === 'pending' ? 'Queued' : 'Complete'
 
         const marked = markedIds.has(website._id)
-        return <article className={`results-row ${status === 'critical' || status === 'warning' ? 'has-issues' : ''}${marked ? ' is-marked' : ''}`} key={website._id}>
+        return <article className={`results-row ${status === 'critical' || status === 'warning' ? 'has-issues' : ''}${marked ? ' is-marked' : ''}`} key={website._id} id={`result-${website._id}`}>
           <div className="results-site">
-            {marked && <button type="button" className="mark-tick" aria-label={`Unmark ${website.name}`} title="Marked. Tap to unmark" onClick={() => onToggleMark(website._id)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
-            </button>}
+            <input className="site-select results-select" type="checkbox" aria-label={`Select ${website.name}`} checked={marked} onChange={() => onToggleMark(website._id)} />
             <span className="results-index">{String(index + 1).padStart(2, '0')}</span>
             <div><strong>{website.name}</strong><a href={website.url} target="_blank" rel="noreferrer">{website.url}</a></div>
             <button className="site-menu-trigger results-menu-trigger" type="button" data-site-menu-trigger={website._id} aria-label={`Actions for ${website.name}`} aria-haspopup="dialog" aria-expanded={openSiteMenuId === website._id} onClick={(event) => openSiteMenuId === website._id ? closeWebsiteActions() : onOpenActions(event, website._id)}>
@@ -275,7 +277,7 @@ const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isEx
   const rowStatusClass = rowStatus === 'processing' ? 'checking' : rowStatus === 'pending' ? 'queued' : rowStatus
   const rowPercent = website.active ? ['healthy', 'warning', 'critical'].includes(rowStatus) ? 100 : ['processing', 'cancelled'].includes(rowStatus) ? currentCheck?.progressPercent || 0 : 0 : 0
   const rowStage = !website.active ? 'Paused' : currentCheck?.progressStage || (rowPercent === 100 ? 'Complete' : rowStatus === 'not-checked' ? 'Not started' : rowStatusLabel)
-  return <article className={`site-entry ${website.active && (check?.status === 'warning' || check?.status === 'critical') ? 'has-issues' : ''}${busy ? ' is-busy' : ''}`} key={website._id} aria-busy={busy ? true : undefined}>
+  return <article className={`site-entry ${website.active && (check?.status === 'warning' || check?.status === 'critical') ? 'has-issues' : ''}${busy ? ' is-busy' : ''}`} key={website._id} id={`result-${website._id}`} aria-busy={busy ? true : undefined}>
     <div className="site-row">
       <input className="site-select" type="checkbox" aria-label={`Select ${website.name}`} checked={selected} onChange={() => onToggleSelect(website._id)} disabled={deleting || Boolean(busy)} />
       <span className="site-number" aria-label={`Website ${index + 1}`}>{index + 1}</span>
@@ -545,6 +547,60 @@ function PauseReasonDialog({ website, onClose, onResume }) {
         <button ref={closeButtonRef} className="confirmation-accept" type="button" onClick={onClose}>Close</button>
       </div>
     </section>
+  </div>
+}
+
+function SelectionBar({ items, count, activeCount, pausedCount, running, runDisabled, workerOnline, deleting, deleteBusy, onRun, onPause, onResume, onDelete, onClear, onRemove, onJump }) {
+  const [open, setOpen] = useState(false)
+  // On phones the bar rests as a small tab on the right edge and opens when tapped.
+  const [expanded, setExpanded] = useState(false)
+  const barRef = useRef(null)
+
+  useEffect(() => {
+    if (!open && !expanded) return undefined
+    const onPointerDown = (event) => { if (!barRef.current?.contains(event.target)) { setOpen(false); setExpanded(false) } }
+    const onKeyDown = (event) => { if (event.key === 'Escape') { setOpen(false); setExpanded(false) } }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, expanded])
+
+  return <div className={`selection-bar${expanded ? ' is-expanded' : ''}${open ? ' has-panel' : ''}`} ref={barRef} role="region" aria-label="Actions for selected websites">
+    <button type="button" className="selection-tab" aria-label={`Show actions for ${count} selected ${count === 1 ? 'website' : 'websites'}`} onClick={() => setExpanded(true)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg><strong>{count}</strong>
+    </button>
+    {open && <div className="selection-panel" role="dialog" aria-label="Selected websites">
+      <div className="selection-panel-head">
+        <strong>Selected websites ({count})</strong>
+        <button type="button" onClick={() => { setOpen(false); onClear() }}>Clear all</button>
+      </div>
+      <ul className="selection-panel-list">
+        {items.map(({ website, number }) => <li key={website._id}>
+          <button type="button" className="selection-item" onClick={() => { setOpen(false); onJump(website._id) }} title="Go to this website in the results">
+            <span className="selection-item-number">{String(number).padStart(2, '0')}</span>
+            <span className="selection-item-text"><strong>{website.name}</strong><small>{website.url}</small></span>
+            {!website.active && <span className="badge paused">Paused</span>}
+          </button>
+          <button type="button" className="selection-item-remove" aria-label={`Unmark ${website.name}`} title="Unmark" onClick={() => onRemove(website._id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </li>)}
+        {items.length === 0 && <li className="selection-panel-empty">The selected websites are not in the current list.</li>}
+      </ul>
+    </div>}
+    <div className="selection-bar-info">
+      <button type="button" className="selection-close" aria-label="Clear selection" title="Clear selection" onClick={onClear}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      <button type="button" className={`selection-count${open ? ' active' : ''}`} aria-expanded={open} aria-haspopup="dialog" title="Show the selected websites" onClick={() => setOpen((current) => !current)}><strong>{count}</strong> selected<svg className="selection-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg></button>
+    </div>
+    <div className="selection-bar-actions">
+      <button type="button" className="sel-action run" onClick={onRun} disabled={runDisabled} aria-busy={running} title={!workerOnline ? 'Worker offline' : `Run checks for ${activeCount} active ${activeCount === 1 ? 'website' : 'websites'}`}>{running ? <span className="button-spinner" aria-hidden="true" /> : <SiteActionIcon name="check" />}<span>{running ? 'Running' : 'Run'}</span></button>
+      <button type="button" className="sel-action" onClick={onPause} disabled={!activeCount} title="Pause selected websites"><SiteActionIcon name="pause" /><span>Pause</span></button>
+      <button type="button" className="sel-action" onClick={onResume} disabled={!pausedCount} title="Resume selected websites"><SiteActionIcon name="play" /><span>Resume</span></button>
+      <button type="button" className="sel-action danger" onClick={onDelete} disabled={deleting} aria-busy={deleteBusy} title="Delete selected websites">{deleteBusy ? <span className="button-spinner" aria-hidden="true" /> : <SiteActionIcon name="delete" />}<span>Delete</span></button>
+    </div>
   </div>
 }
 
@@ -945,10 +1001,54 @@ function App() {
     } finally { clearSiteBusy([website._id]) }
   }
 
+  function openBulkPause() {
+    const ids = dashboard.websites.filter((website) => selectedIdSet.has(website._id) && website.active).map((website) => website._id)
+    if (!ids.length) { notifyError('All marked websites are already paused.'); return }
+    setPauseWebsite({ _id: 'bulk', bulk: true, ids, name: `${ids.length} selected ${ids.length === 1 ? 'website' : 'websites'}`, url: 'The same reason is saved for each website.' })
+  }
+
+  async function bulkPause(target, reason) {
+    const ids = target.ids
+    const idSet = new Set(ids)
+    const previous = dashboard.websites.filter((website) => idSet.has(website._id))
+    setDashboard((current) => ({
+      ...current,
+      websites: current.websites.map((item) => idSet.has(item._id) ? { ...item, active: false, pauseReason: reason, pausedAt: new Date().toISOString(), currentCheck: null } : item),
+      stats: { ...current.stats, active: Math.max(0, current.stats.active - ids.length) }
+    }))
+    setSelectedWebsiteIds((current) => current.filter((id) => !idSet.has(id)))
+    markSiteBusy(ids, 'Pausing')
+    try {
+      await request('/websites/bulk-action', { method: 'POST', body: JSON.stringify({ action: 'pause', ids, pauseReason: reason }) })
+      notifySuccess(`${ids.length} ${ids.length === 1 ? 'website' : 'websites'} paused.`)
+      await loadDashboard(query)
+    } catch (error) {
+      const previousById = new Map(previous.map((website) => [website._id, website]))
+      setDashboard((current) => ({
+        ...current,
+        websites: current.websites.map((item) => previousById.get(item._id) || item),
+        stats: { ...current.stats, active: current.stats.active + ids.length }
+      }))
+      notifyError(error.message)
+    } finally { clearSiteBusy(ids) }
+  }
+
+  async function resumeSelected() {
+    const ids = dashboard.websites.filter((website) => selectedIdSet.has(website._id) && !website.active).map((website) => website._id)
+    if (!ids.length) return
+    markSiteBusy(ids, 'Resuming')
+    try {
+      await request('/websites/bulk-action', { method: 'POST', body: JSON.stringify({ action: 'activate', ids }) })
+      notifySuccess(`${ids.length} ${ids.length === 1 ? 'website' : 'websites'} resumed.`)
+      await loadDashboard(query)
+    } catch (error) { notifyError(error.message) } finally { clearSiteBusy(ids) }
+  }
+
   async function submitPauseReason(reason) {
     if (!pauseWebsite) return
     const website = pauseWebsite
     setPauseWebsite(null)
+    if (website.bulk) { await bulkPause(website, reason); return }
     const active = false
     setDashboard((current) => ({
       ...current,
@@ -1082,6 +1182,9 @@ function App() {
   }, [])
 
   const selectedIdSet = new Set(selectedWebsiteIds)
+  const selectVisibleWebsites = useCallback((ids, checked) => {
+    setSelectedWebsiteIds((current) => checked ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id)))
+  }, [])
 
   async function deleteSelectedWebsites() {
     if (!selectedWebsiteIds.length) return
@@ -1280,6 +1383,11 @@ function App() {
     const nbProgressDetail = `${nbProgress.processing || 0} checking · ${nbProgress.queued || 0} queued · ${Math.max(0, (nbProgress.pending || 0) - (nbProgress.queued || 0))} waiting`
   const nbProgressTitle = nbProgress.status === 'running' ? 'Checking websites' : nbProgress.status === 'cancelled' ? 'Last run cancelled' : nbProgress.status === 'completed' ? 'All websites checked' : 'Website check progress'
   const pausedCount = dashboard.websites.filter((website) => !website.active).length
+  // The bar steps aside while the add/import sheet or the navigation menu is open, so it never covers them.
+  const showSelectionBar = selectedWebsiteIds.length > 0 && !toolsOpen && !navMenuOpen
+  const selectedItems = dashboard.websites.flatMap((website, index) => selectedIdSet.has(website._id) ? [{ website, number: index + 1 }] : [])
+  const selectedActiveCount = dashboard.websites.filter((website) => selectedIdSet.has(website._id) && website.active).length
+  const selectedPausedCount = dashboard.websites.filter((website) => selectedIdSet.has(website._id) && !website.active).length
   const progressCounts = { checking: nbProgress.processing || 0, queued: nbProgress.queued || 0, waiting: Math.max(0, (nbProgress.pending || 0) - (nbProgress.queued || 0)), paused: pausedCount }
   const progressFilterCount = progressFilter ? progressCounts[progressFilter] : 0
   const progressChips = [
@@ -1317,7 +1425,7 @@ function App() {
     </div>
   </main>
 
-  return <main className="app-shell">
+  return <main className={`app-shell${showSelectionBar ? ' has-selection' : ''}`}>
     <div className="topbar-wrap" ref={topbarWrapRef}>
     <header className="topbar">
       <div className="brand">
@@ -1466,14 +1574,25 @@ function App() {
           {!loading && dashboard.websites.length > 0 && progressFilter && !listedWebsites.length && <p className="muted empty">No websites are currently {progressFilter}.</p>}
         </div>
         </>}
-        {resultsView && selectedWebsiteIds.length > 0 && <div className="marked-bar" role="status">
-          <span className="marked-bar-count"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></i>{selectedWebsiteIds.length} marked</span>
-          <div className="marked-bar-actions">
-            <button type="button" className="primary" onClick={runAll} disabled={nbRunDisabled} aria-busy={nbRunning}>{nbRunning && <span className="button-spinner" aria-hidden="true" />}{nbRunning ? nbWorkerOnline ? 'Checks running...' : 'Waiting for worker...' : !nbWorkerOnline ? 'Worker offline' : `Run marked (${selectedWebsiteIds.length})`}</button>
-            <button type="button" className="ghost" onClick={() => setSelectedWebsiteIds([])}>Clear marks</button>
-          </div>
-        </div>}
-        {resultsView && <CheckReport selectedIds={selectedWebsiteIds} onToggleMark={toggleWebsiteSelection} onOpenPaused={setPauseReasonWebsite} progressFilter={progressFilter} progressFilterCount={progressFilterCount} summaryFilter={summaryFilter} setSummaryFilter={setSummaryFilter} issueFilter={issueFilter} setIssueFilter={setIssueFilter} websites={dashboard.websites} loading={loading} onOpenActions={openWebsiteActions} openSiteMenuId={openSiteMenuId} closeWebsiteActions={closeWebsiteActions} />}
+        {showSelectionBar && <SelectionBar
+          items={selectedItems}
+          count={selectedWebsiteIds.length}
+          activeCount={selectedActiveCount}
+          pausedCount={selectedPausedCount}
+          running={nbRunning}
+          runDisabled={nbRunDisabled}
+          workerOnline={nbWorkerOnline}
+          deleting={deletingWebsites}
+          deleteBusy={bulkDeleteKind === 'selected'}
+          onRun={runAll}
+          onPause={openBulkPause}
+          onResume={resumeSelected}
+          onDelete={deleteSelectedWebsites}
+          onClear={() => setSelectedWebsiteIds([])}
+          onRemove={toggleWebsiteSelection}
+          onJump={(id) => document.getElementById(`result-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+        />}
+        {resultsView && <CheckReport selectedIds={selectedWebsiteIds} onToggleMark={toggleWebsiteSelection} onSelectVisible={selectVisibleWebsites} onOpenPaused={setPauseReasonWebsite} progressFilter={progressFilter} progressFilterCount={progressFilterCount} summaryFilter={summaryFilter} setSummaryFilter={setSummaryFilter} issueFilter={issueFilter} setIssueFilter={setIssueFilter} websites={dashboard.websites} loading={loading} onOpenActions={openWebsiteActions} openSiteMenuId={openSiteMenuId} closeWebsiteActions={closeWebsiteActions} />}
         {activeMenuWebsite && siteMenuPosition && <div className={`site-actions-backdrop ${siteMenuClosing ? 'is-closing' : ''}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeWebsiteActions()
         }} onWheelCapture={(event) => {
