@@ -554,6 +554,11 @@ function isCheckOpen(website) {
   return ['pending', 'processing'].includes(website?.currentCheck?.status)
 }
 
+// A check that is already being worked on cannot be moved; one that is still waiting in the queue can be sent to the front.
+function isCheckProcessing(website) {
+  return website?.currentCheck?.status === 'processing'
+}
+
 function SelectionBar({ items, count, activeCount, pausedCount, running, runDisabled, workerOnline, deleting, deleteBusy, onRun, onPause, onResume, onDelete, onClear, onRemove, onJump }) {
   const [open, setOpen] = useState(false)
   // On phones the bar rests as a small tab on the right edge and opens when tapped.
@@ -600,7 +605,7 @@ function SelectionBar({ items, count, activeCount, pausedCount, running, runDisa
       <button type="button" className={`selection-count${open ? ' active' : ''}`} aria-expanded={open} aria-haspopup="dialog" title="Show the selected websites" onClick={() => setOpen((current) => !current)}><strong>{count}</strong> selected<svg className="selection-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg></button>
     </div>
     <div className="selection-bar-actions">
-      <button type="button" className="sel-action run" onClick={onRun} disabled={runDisabled} aria-busy={running} title={!workerOnline ? 'Worker offline' : `Run checks for ${activeCount} active ${activeCount === 1 ? 'website' : 'websites'}`}>{running ? <span className="button-spinner" aria-hidden="true" /> : <SiteActionIcon name="check" />}<span>{running ? 'Running' : 'Run'}</span></button>
+      <button type="button" className="sel-action run" onClick={onRun} disabled={runDisabled} title={!workerOnline ? 'Worker offline' : running ? 'A run is in progress. These websites will run first, ahead of the remaining checks.' : `Run checks for ${activeCount} active ${activeCount === 1 ? 'website' : 'websites'}`}><SiteActionIcon name="check" /><span>{running ? 'Run first' : 'Run'}</span></button>
       <button type="button" className="sel-action" onClick={onPause} disabled={!activeCount} title="Pause selected websites"><SiteActionIcon name="pause" /><span>Pause</span></button>
       <button type="button" className="sel-action" onClick={onResume} disabled={!pausedCount} title="Resume selected websites"><SiteActionIcon name="play" /><span>Resume</span></button>
       <button type="button" className="sel-action danger" onClick={onDelete} disabled={deleting} aria-busy={deleteBusy} title="Delete selected websites">{deleteBusy ? <span className="button-spinner" aria-hidden="true" /> : <SiteActionIcon name="delete" />}<span>Delete</span></button>
@@ -1099,9 +1104,9 @@ function App() {
 
   async function runWebsiteCheck(website) {
     setOpenSiteMenuId(null)
-    // A website that is already queued or being checked must not get a second check at the same time.
-    if (isCheckOpen(website)) {
-      notifyError(`${website.name} is already queued or being checked.`)
+    // A website that is being checked right now must not get a second check at the same time.
+    if (isCheckProcessing(website)) {
+      notifyError(`${website.name} is already being checked.`)
       return
     }
     const runInProgress = dashboard.stats.runProgress?.status === 'running'
@@ -1123,7 +1128,7 @@ function App() {
     }
     try {
       const result = await request('/runs', { method: 'POST', body: JSON.stringify({ type: 'manual', websiteIds: [website._id] }) })
-      if (result.created) notifySuccess(result.joined ? `${website.name} was added to the run in progress.` : `Check queued for ${website.name}.`)
+      if (result.created) notifySuccess(result.prioritized ? `${website.name} will run first, ahead of the remaining checks.` : result.joined ? `${website.name} was added to the run in progress.` : `Check queued for ${website.name}.`)
       else notifyError(result.reason)
     } catch (error) { notifyError(error.message) } finally {
       await loadDashboard().catch(() => {})
@@ -1251,7 +1256,7 @@ function App() {
     const selectedSet = new Set(selectedIds)
     const total = selectedIds.length || dashboard.websites.filter((website) => website.active).length
     const runInProgress = dashboard.stats.runProgress?.status === 'running'
-    const queuedLook = { status: 'pending', progressPercent: 0, progressStage: 'Queued', mobileProgressPercent: 0 }
+    const queuedLook = { status: 'pending', progressPercent: 0, progressStage: runInProgress ? 'Priority queued' : 'Queued', mobileProgressPercent: 0 }
     setDashboard((current) => ({
       ...current,
       websites: current.websites.map((website) => {
@@ -1269,8 +1274,11 @@ function App() {
       const selectedCount = selectedIds.length
       const result = await request('/runs', { method: 'POST', body: JSON.stringify({ type: 'manual', ...(selectedCount ? { websiteIds: selectedIds } : {}) }) })
       if (result.created) {
-        const skippedNote = result.skipped ? ` ${result.skipped} already in progress ${result.skipped === 1 ? 'was' : 'were'} skipped.` : ''
-        notifySuccess(`${result.joined ? 'Added to the run in progress' : 'Run queued'}: ${result.total} ${selectedCount ? 'selected ' : ''}${result.total === 1 ? 'website' : 'websites'}.${skippedNote}`)
+        const skippedNote = result.skipped ? ` ${result.skipped} already being checked ${result.skipped === 1 ? 'was' : 'were'} skipped.` : ''
+        const noun = result.total === 1 ? 'website' : 'websites'
+        notifySuccess(result.prioritized
+          ? `${result.total} marked ${noun} will run first. The rest of the run continues after them.${skippedNote}`
+          : `${result.joined ? 'Added to the run in progress' : 'Run queued'}: ${result.total} ${selectedCount ? 'selected ' : ''}${noun}.${skippedNote}`)
       } else notifyError(result.reason)
       await loadDashboard()
     } catch (error) { notifyError(error.message) }
@@ -1389,8 +1397,10 @@ function App() {
   const nbProgress = dashboard.stats.runProgress || {}
   const nbWorkerOnline = dashboard.stats.worker?.status === 'online'
   const nbRunning = nbProgress.status === 'running'
-  const nbRunDisabled = nbRunning || !nbWorkerOnline
-  const nbRunLabel = nbRunning ? nbWorkerOnline ? 'Checks running...' : 'Waiting for worker...' : !nbWorkerOnline ? 'Worker offline' : selectedWebsiteIds.length ? `Run selected (${selectedWebsiteIds.length}) checks` : 'Run all checks'
+  // While a run is in progress, marked websites can still be run: they go to the front of the queue. "Run all" stays blocked.
+  const nbPriorityRun = nbRunning && selectedWebsiteIds.length > 0
+  const nbRunDisabled = !nbWorkerOnline || (nbRunning && !nbPriorityRun)
+  const nbRunLabel = !nbWorkerOnline ? (nbRunning ? 'Waiting for worker...' : 'Worker offline') : nbPriorityRun ? `Run marked first (${selectedWebsiteIds.length})` : nbRunning ? 'Checks running...' : selectedWebsiteIds.length ? `Run selected (${selectedWebsiteIds.length}) checks` : 'Run all checks'
     const nbProgressDetail = `${nbProgress.processing || 0} checking · ${nbProgress.queued || 0} queued · ${Math.max(0, (nbProgress.pending || 0) - (nbProgress.queued || 0))} waiting`
   const nbProgressTitle = nbProgress.status === 'running' ? 'Checking websites' : nbProgress.status === 'cancelled' ? 'Last run cancelled' : nbProgress.status === 'completed' ? 'All websites checked' : 'Website check progress'
   const pausedCount = dashboard.websites.filter((website) => !website.active).length
@@ -1518,7 +1528,7 @@ function App() {
         <button type="button" className="paused-stat" title="Show paused websites" aria-pressed={progressFilter === 'paused'} onClick={() => openProgressFilter('paused')}><span>Paused sites</span><strong>{pausedCount}</strong></button>
         <div><span>Healthy sites</span><strong>{dashboard.stats.healthy || 0}</strong></div>
         <div className="run-controls">
-        <button className="primary run-button" onClick={runAll} disabled={dashboard.stats.runProgress?.status === 'running' || dashboard.stats.worker?.status !== 'online'} aria-busy={dashboard.stats.runProgress?.status === 'running'}>{dashboard.stats.runProgress?.status === 'running' && <span className="button-spinner" aria-hidden="true" />}{dashboard.stats.runProgress?.status === 'running' ? dashboard.stats.worker?.status === 'online' ? 'Checks running...' : 'Waiting for worker...' : dashboard.stats.worker?.status !== 'online' ? 'Worker offline' : selectedWebsiteIds.length ? `Run selected (${selectedWebsiteIds.length}) checks` : 'Run all checks'}</button>
+        <button className="primary run-button" onClick={runAll} disabled={nbRunDisabled} aria-busy={nbRunning && !nbPriorityRun}>{nbRunning && !nbPriorityRun && <span className="button-spinner" aria-hidden="true" />}{nbRunLabel}</button>
         {dashboard.stats.runProgress?.status === 'running' && <button className="cancel-button" onClick={cancelCurrentRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel run'}</button>}
         </div>
       </section>}
@@ -1532,6 +1542,7 @@ function App() {
         <span style={{ width: `${dashboard.stats.runProgress.percent}%` }}></span>
       </div>
       <p className="progress-breakdown">{progressChips.map((chip, index) => <Fragment key={chip.key}>{index > 0 && <span aria-hidden="true"> · </span>}<button type="button" className={`progress-chip${progressFilter === chip.key ? ' active' : ''}`} aria-pressed={progressFilter === chip.key} disabled={chip.count === 0 && progressFilter !== chip.key} title={chip.title} onClick={() => openProgressFilter(chip.key)}>{chip.count} {chip.label}</button></Fragment>)}</p>
+      {nbRunning && dashboard.stats.runProgress.priorityOpen > 0 && <p className="priority-note" role="status"><SiteActionIcon name="play" />{dashboard.stats.runProgress.priorityOpen} marked {dashboard.stats.runProgress.priorityOpen === 1 ? 'website is' : 'websites are'} running first. The rest of the run is waiting and continues right after.</p>}
       {dashboard.stats.worker?.status !== 'online' && <p className="worker-help">Worker is offline.</p>}
     </section>
     <section className="workspace">
@@ -1621,7 +1632,7 @@ function App() {
             </header>
             <nav className="site-actions-list" aria-label="Website actions">
               <a href={activeMenuWebsite.url} target="_blank" rel="noreferrer" onClick={() => setOpenSiteMenuId(null)}><SiteActionIcon name="open" />Open website</a>
-              <button type="button" onClick={() => runWebsiteCheck(activeMenuWebsite)} disabled={!activeMenuWebsite.active || dashboard.stats.worker?.status !== 'online' || runningWebsiteId === activeMenuWebsite._id || isCheckOpen(activeMenuWebsite)}><SiteActionIcon name="check" />{runningWebsiteId === activeMenuWebsite._id ? 'Queueing check...' : isCheckOpen(activeMenuWebsite) ? 'Check in progress' : 'Run check now'}</button>
+              <button type="button" onClick={() => runWebsiteCheck(activeMenuWebsite)} disabled={!activeMenuWebsite.active || dashboard.stats.worker?.status !== 'online' || runningWebsiteId === activeMenuWebsite._id || isCheckProcessing(activeMenuWebsite)}><SiteActionIcon name="check" />{runningWebsiteId === activeMenuWebsite._id ? 'Queueing check...' : isCheckProcessing(activeMenuWebsite) ? 'Check in progress' : isCheckOpen(activeMenuWebsite) ? 'Run this first' : 'Run check now'}</button>
               <button type="button" onClick={() => { toggleWebsiteSelection(activeMenuWebsite._id); closeWebsiteActions() }}><SiteActionIcon name="tick" />{selectedWebsiteIds.includes(activeMenuWebsite._id) ? 'Unmark website' : 'Mark website'}</button>
               <button type="button" onClick={() => copyWebsiteUrl(activeMenuWebsite)}><SiteActionIcon name="copy" />Copy URL</button>
               {!activeMenuWebsite.active && <button type="button" onClick={() => {
