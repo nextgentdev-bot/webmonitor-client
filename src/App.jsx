@@ -550,6 +550,10 @@ function PauseReasonDialog({ website, onClose, onResume }) {
   </div>
 }
 
+function isCheckOpen(website) {
+  return ['pending', 'processing'].includes(website?.currentCheck?.status)
+}
+
 function SelectionBar({ items, count, activeCount, pausedCount, running, runDisabled, workerOnline, deleting, deleteBusy, onRun, onPause, onResume, onDelete, onClear, onRemove, onJump }) {
   const [open, setOpen] = useState(false)
   // On phones the bar rests as a small tab on the right edge and opens when tapped.
@@ -1095,6 +1099,12 @@ function App() {
 
   async function runWebsiteCheck(website) {
     setOpenSiteMenuId(null)
+    // A website that is already queued or being checked must not get a second check at the same time.
+    if (isCheckOpen(website)) {
+      notifyError(`${website.name} is already queued or being checked.`)
+      return
+    }
+    const runInProgress = dashboard.stats.runProgress?.status === 'running'
     setRunningWebsiteId(website._id)
     markSiteBusy([website._id], 'Queueing')
     progressSignatureRef.current = ''
@@ -1103,7 +1113,8 @@ function App() {
       websites: current.websites.map((item) => item._id === website._id
         ? { ...item, currentCheck: { status: 'pending', progressPercent: 0, progressStage: 'Queued', mobileProgressPercent: 0 } }
         : item),
-      stats: { ...current.stats, runProgress: { status: 'running', total: 1, completed: 0, processing: 0, pending: 1, queued: 1, cancelled: 0, percent: 0 } }
+      // While a run is in progress this check joins it, so the run's own progress is left alone.
+      stats: runInProgress ? current.stats : { ...current.stats, runProgress: { status: 'running', total: 1, completed: 0, processing: 0, pending: 1, queued: 1, cancelled: 0, percent: 0 } }
     }))
     if (googleSheetStatus?.spreadsheetUrl) {
       setGoogleSheetUrl(googleSheetStatus.spreadsheetUrl)
@@ -1112,12 +1123,13 @@ function App() {
     }
     try {
       const result = await request('/runs', { method: 'POST', body: JSON.stringify({ type: 'manual', websiteIds: [website._id] }) })
-      if (result.created) {
-        notifySuccess(`Check queued for ${website.name}.`)
-        setDashboard((current) => ({ ...current, stats: { ...current.stats, runProgress: { ...current.stats.runProgress, runId: result.runId } } }))
-      } else notifyError(result.reason)
-      await loadDashboard()
-    } catch (error) { notifyError(error.message) } finally { setRunningWebsiteId(null); clearSiteBusy([website._id]) }
+      if (result.created) notifySuccess(result.joined ? `${website.name} was added to the run in progress.` : `Check queued for ${website.name}.`)
+      else notifyError(result.reason)
+    } catch (error) { notifyError(error.message) } finally {
+      await loadDashboard().catch(() => {})
+      setRunningWebsiteId(null)
+      clearSiteBusy([website._id])
+    }
   }
 
   async function copyWebsiteUrl(website) {
@@ -1238,16 +1250,15 @@ function App() {
     progressSignatureRef.current = ''
     const selectedSet = new Set(selectedIds)
     const total = selectedIds.length || dashboard.websites.filter((website) => website.active).length
+    const runInProgress = dashboard.stats.runProgress?.status === 'running'
+    const queuedLook = { status: 'pending', progressPercent: 0, progressStage: 'Queued', mobileProgressPercent: 0 }
     setDashboard((current) => ({
       ...current,
-      websites: current.websites.map((website) => selectedIds.length
-        ? selectedSet.has(website._id)
-          ? { ...website, currentCheck: { status: 'pending', progressPercent: 0, progressStage: 'Queued', mobileProgressPercent: 0 } }
-          : website
-        : website.active
-          ? { ...website, currentCheck: { status: 'pending', progressPercent: 0, progressStage: 'Queued', mobileProgressPercent: 0 } }
-          : website),
-      stats: { ...current.stats, runProgress: { status: 'running', total, completed: 0, processing: 0, pending: total, queued: total, cancelled: 0, percent: 0 } }
+      websites: current.websites.map((website) => {
+        const included = selectedIds.length ? selectedSet.has(website._id) : website.active
+        return included && !isCheckOpen(website) ? { ...website, currentCheck: queuedLook } : website
+      }),
+      stats: runInProgress ? current.stats : { ...current.stats, runProgress: { status: 'running', total, completed: 0, processing: 0, pending: total, queued: total, cancelled: 0, percent: 0 } }
     }))
     if (googleSheetStatus?.spreadsheetUrl) {
       setGoogleSheetUrl(googleSheetStatus.spreadsheetUrl)
@@ -1258,8 +1269,8 @@ function App() {
       const selectedCount = selectedIds.length
       const result = await request('/runs', { method: 'POST', body: JSON.stringify({ type: 'manual', ...(selectedCount ? { websiteIds: selectedIds } : {}) }) })
       if (result.created) {
-        notifySuccess(`Run queued for ${result.total} ${selectedCount ? 'selected ' : ''}websites.`)
-        setDashboard((current) => ({ ...current, stats: { ...current.stats, runProgress: { ...current.stats.runProgress, total: result.total, pending: result.total, queued: result.total, runId: result.runId } } }))
+        const skippedNote = result.skipped ? ` ${result.skipped} already in progress ${result.skipped === 1 ? 'was' : 'were'} skipped.` : ''
+        notifySuccess(`${result.joined ? 'Added to the run in progress' : 'Run queued'}: ${result.total} ${selectedCount ? 'selected ' : ''}${result.total === 1 ? 'website' : 'websites'}.${skippedNote}`)
       } else notifyError(result.reason)
       await loadDashboard()
     } catch (error) { notifyError(error.message) }
@@ -1610,7 +1621,7 @@ function App() {
             </header>
             <nav className="site-actions-list" aria-label="Website actions">
               <a href={activeMenuWebsite.url} target="_blank" rel="noreferrer" onClick={() => setOpenSiteMenuId(null)}><SiteActionIcon name="open" />Open website</a>
-              <button type="button" onClick={() => runWebsiteCheck(activeMenuWebsite)} disabled={!activeMenuWebsite.active || dashboard.stats.worker?.status !== 'online' || runningWebsiteId === activeMenuWebsite._id}><SiteActionIcon name="check" />{runningWebsiteId === activeMenuWebsite._id ? 'Queueing check...' : 'Run check now'}</button>
+              <button type="button" onClick={() => runWebsiteCheck(activeMenuWebsite)} disabled={!activeMenuWebsite.active || dashboard.stats.worker?.status !== 'online' || runningWebsiteId === activeMenuWebsite._id || isCheckOpen(activeMenuWebsite)}><SiteActionIcon name="check" />{runningWebsiteId === activeMenuWebsite._id ? 'Queueing check...' : isCheckOpen(activeMenuWebsite) ? 'Check in progress' : 'Run check now'}</button>
               <button type="button" onClick={() => { toggleWebsiteSelection(activeMenuWebsite._id); closeWebsiteActions() }}><SiteActionIcon name="tick" />{selectedWebsiteIds.includes(activeMenuWebsite._id) ? 'Unmark website' : 'Mark website'}</button>
               <button type="button" onClick={() => copyWebsiteUrl(activeMenuWebsite)}><SiteActionIcon name="copy" />Copy URL</button>
               {!activeMenuWebsite.active && <button type="button" onClick={() => {
