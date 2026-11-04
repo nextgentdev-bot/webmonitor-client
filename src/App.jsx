@@ -20,7 +20,21 @@ function tokenExpiry(token) {
   }
 }
 
+// The checks that can be paused one by one. Keys match the server (check-options.js).
+const PAUSABLE_CHECKS = [
+  { key: 'homepage', label: 'Homepage check', description: 'Homepage opens, returns a good HTTP status, SSL is valid and the page is not blank.' },
+  { key: 'loadTime', label: 'Homepage loading time', description: 'Slow homepage and homepage timeout warnings.' },
+  { key: 'news', label: 'News check', description: 'News / blog menu link on desktop and mobile.' },
+  { key: 'contact', label: 'Contact check', description: 'Contact menu link on desktop and mobile.' }
+]
+
+// Paused checks of a website, with the reason that was saved when each one was paused.
+function pausedChecksOf(website) {
+  return PAUSABLE_CHECKS.filter((item) => website?.pausedChecks?.[item.key]?.paused).map((item) => ({ ...item, reason: website.pausedChecks[item.key].reason || '', pausedAt: website.pausedChecks[item.key].pausedAt }))
+}
+
 function resultLabel(status) {
+  if (status === 'paused') return 'Paused'
   if (status === 'working') return 'OK'
   if (status === 'missing') return 'Missing'
   if (status === 'skipped') return 'Skipped'
@@ -28,7 +42,7 @@ function resultLabel(status) {
   return 'Not checked'
 }
 
-function CheckResult({ label, result }) {
+function CheckResult({ label, result, pauseReason }) {
   const status = result?.status || 'pending'
 
   return <div className="check-result">
@@ -36,25 +50,51 @@ function CheckResult({ label, result }) {
       <strong>{label}</strong>
       <span className={`result-status ${status}`}>{resultLabel(status)}</span>
     </div>
+    {status === 'paused' && <small>{pauseReason ? `Reason: ${pauseReason}` : 'Paused by you.'}</small>}
     {result?.statusCode != null && <small>HTTP {result.statusCode}</small>}
     {result?.error && <small className="result-error">{summarizeIssue(result.error).replace(/^Website:\s*/, '')}</small>}
     {result?.url && <a href={result.url} target="_blank" rel="noreferrer">Open checked link</a>}
   </div>
 }
 
-const stripLabels = { ok: 'OK', bad: 'Failed', warn: 'Warning', skip: 'Skipped', none: 'Not checked' }
+function HomepageResult({ check, homepageStatus, website }) {
+  const paused = new Set(check.pausedChecks || [])
+  const reasonOf = (key) => website?.pausedChecks?.[key]?.reason
+  const homepagePaused = paused.has('homepage')
+  return <div className="check-result">
+    <div className="check-result-heading"><strong>Homepage</strong><span className={`result-status ${homepagePaused ? 'paused' : homepageStatus}`}>{homepagePaused ? 'Paused' : check.homepage?.statusCode ? `HTTP ${check.homepage.statusCode}` : 'Unavailable'}</span></div>
+    <small>Load: {paused.has('loadTime') ? 'Paused' : check.homepage?.loadTimeMs != null ? `${check.homepage.loadTimeMs} ms` : 'Not measured'}</small>
+    <small>SSL: {homepagePaused ? 'Paused' : check.homepage?.sslValid === true ? 'Valid' : check.homepage?.sslValid === false ? 'Invalid' : 'Unknown'}</small>
+    <small>Content: {homepagePaused ? 'Paused' : check.homepage?.blank === true ? 'Possibly blank' : check.homepage?.blank === false ? 'Present' : 'Unknown'}</small>
+    {homepagePaused && reasonOf('homepage') && <small>Homepage check paused: {reasonOf('homepage')}</small>}
+    {paused.has('loadTime') && reasonOf('loadTime') && <small>Loading time paused: {reasonOf('loadTime')}</small>}
+  </div>
+}
+
+// Lists the checks paused for a website with their reasons, and opens the "manage checks" dialog.
+function PausedChecksNote({ website, onManage }) {
+  const paused = pausedChecksOf(website)
+  if (!paused.length || !website.active) return null
+  return <div className="paused-checks-note">
+    <div className="paused-checks-note-head"><strong>{paused.length === 1 ? '1 check paused' : `${paused.length} checks paused`}</strong><button type="button" onClick={() => onManage(website)}>Manage checks</button></div>
+    <ul>{paused.map(({ key, label, reason, pausedAt }) => <li key={key}><span>{label}</span><em>{reason || 'No reason recorded'}</em>{pausedAt && <small>Since {new Date(pausedAt).toLocaleDateString()}</small>}</li>)}</ul>
+  </div>
+}
+
+const stripLabels = { ok: 'OK', bad: 'Failed', warn: 'Warning', skip: 'Skipped', pause: 'Paused', none: 'Not checked' }
 
 function stripState(status) {
   if (status === 'working') return 'ok'
   if (status === 'missing' || status === 'error') return 'bad'
   if (status === 'warning') return 'warn'
   if (status === 'skipped') return 'skip'
+  if (status === 'paused') return 'pause'
   return 'none'
 }
 
 function CheckStrip({ check, homepageStatus }) {
   const segments = [
-    ['Homepage', check ? homepageStatus : undefined],
+    ['Homepage', check?.pausedChecks?.includes('homepage') ? 'paused' : check ? homepageStatus : undefined],
     ['Desktop contact', check?.desktop?.contact?.status],
     ['Desktop news', check?.desktop?.news?.status],
     ['Mobile contact', check?.mobile?.contact?.status],
@@ -107,7 +147,7 @@ function issueCategory(issue) {
   return null
 }
 
-const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions, openSiteMenuId, closeWebsiteActions, summaryFilter, setSummaryFilter, issueFilter, setIssueFilter, progressFilter, progressFilterCount, selectedIds, onToggleMark, onSelectVisible, onOpenPaused }) {
+const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions, openSiteMenuId, closeWebsiteActions, summaryFilter, setSummaryFilter, issueFilter, setIssueFilter, progressFilter, progressFilterCount, selectedIds, onToggleMark, onSelectVisible, onOpenPaused, onManageChecks }) {
   const markedIds = new Set(selectedIds)
   const rows = websites.map((website, index) => {
     const check = website.active ? website.lastCheck : null
@@ -216,18 +256,14 @@ const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions
               </div>}
               <span className="results-checked">{check?.finishedAt ? `Checked ${new Date(check.finishedAt).toLocaleString()}` : currentCheck?.status === 'processing' ? 'Check in progress' : 'No completed check yet'}</span>
             </div>
+            <PausedChecksNote website={website} onManage={onManageChecks} />
             {check ? <>
               <div className="check-grid results-check-grid">
-                <div className="check-result">
-                  <div className="check-result-heading"><strong>Homepage</strong><span className={`result-status ${homepageStatus}`}>{check.homepage?.statusCode ? `HTTP ${check.homepage.statusCode}` : 'Unavailable'}</span></div>
-                  <small>Load: {check.homepage?.loadTimeMs != null ? `${check.homepage.loadTimeMs} ms` : 'Not measured'}</small>
-                  <small>SSL: {check.homepage?.sslValid === true ? 'Valid' : check.homepage?.sslValid === false ? 'Invalid' : 'Unknown'}</small>
-                  <small>Content: {check.homepage?.blank === true ? 'Possibly blank' : check.homepage?.blank === false ? 'Present' : 'Unknown'}</small>
-                </div>
-                <CheckResult label="Desktop contact" result={check.desktop?.contact} />
-                <CheckResult label="Desktop news" result={check.desktop?.news} />
-                <CheckResult label="Mobile contact" result={check.mobile?.contact} />
-                <CheckResult label="Mobile news" result={check.mobile?.news} />
+                <HomepageResult check={check} homepageStatus={homepageStatus} website={website} />
+                <CheckResult label="Desktop contact" result={check.desktop?.contact} pauseReason={website.pausedChecks?.contact?.reason} />
+                <CheckResult label="Desktop news" result={check.desktop?.news} pauseReason={website.pausedChecks?.news?.reason} />
+                <CheckResult label="Mobile contact" result={check.mobile?.contact} pauseReason={website.pausedChecks?.contact?.reason} />
+                <CheckResult label="Mobile news" result={check.mobile?.news} pauseReason={website.pausedChecks?.news?.reason} />
               </div>
               {['processing', 'pending'].includes(status) && <div className="mobile-device-progress">
                 <div><strong>Mobile device</strong><span>{mobileStage}</span><b>{mobilePercent}%</b></div>
@@ -265,7 +301,7 @@ function reuseWebsites(previous, next) {
   return changed ? merged : previous
 }
 
-const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused }) {
+const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks }) {
   const check = website.active ? website.lastCheck : null
   const currentCheck = website.active ? website.currentCheck : null
   const issues = website.active ? check?.issues || [] : []
@@ -282,7 +318,9 @@ const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isEx
       <input className="site-select" type="checkbox" aria-label={`Select ${website.name}`} checked={selected} onChange={() => onToggleSelect(website._id)} disabled={deleting || Boolean(busy)} />
       <span className="site-number" aria-label={`Website ${index + 1}`}>{index + 1}</span>
       <span className={`status ${website.active ? 'active' : 'paused'}`}></span>
-      <div className="site-info"><strong>{website.name}</strong><a href={website.url} target="_blank" rel="noreferrer">{website.url}</a></div>
+      <div className="site-info"><strong>{website.name}</strong><a href={website.url} target="_blank" rel="noreferrer">{website.url}</a>
+        {website.active && pausedChecksOf(website).length > 0 && <span className="paused-check-tags">{pausedChecksOf(website).map(({ key, label, reason }) => <button type="button" key={key} className="paused-check-tag" title={`${label} paused: ${reason || 'No reason recorded'}`} onClick={() => onManageChecks(website)}>{label.replace(' check', '')} paused</button>)}</span>}
+      </div>
       {busy ? <span className="badge busy" role="status"><span className="button-spinner" aria-hidden="true" />{busy}...</span> : rowStatus === 'paused' ? <button type="button" className="badge paused paused-badge-button" title={website.pauseReason || 'Monitoring paused'} onClick={() => onOpenPaused(website)}>{rowStatusLabel}</button> : <span className={`badge ${rowStatusClass}`}>{rowStatusLabel}</span>}
       <CheckStrip check={check} homepageStatus={homepageStatus} />
       {!website.active ? <span className="issue-count neutral">0 issues</span> : issues.length > 0 ? <span className="issue-count">{issues.length} {issues.length === 1 ? 'issue' : 'issues'}</span> : <span className="issue-count" aria-hidden="true" />}
@@ -300,19 +338,15 @@ const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isEx
       </div>
     </div>
     {isExpanded && <section className="check-details" aria-label={`${website.name} latest check results`}>
+      <PausedChecksNote website={website} onManage={onManageChecks} />
       {!website.active ? <div className="pause-reason-card"><span>Pause reason</span><strong>{website.pauseReason || 'No reason recorded'}</strong>{website.pausedAt && <small>Paused {new Date(website.pausedAt).toLocaleString()}</small>}</div> : !check ? <p className="muted">No check has been run for this website yet.</p> : <>
         <div className="check-meta">{check.finishedAt ? `Checked ${new Date(check.finishedAt).toLocaleString()}` : 'Check is still running'}</div>
         <div className="check-grid">
-          <div className="check-result">
-            <div className="check-result-heading"><strong>Homepage</strong><span className={`result-status ${homepageStatus}`}>{check.homepage?.statusCode ? `HTTP ${check.homepage.statusCode}` : 'Unavailable'}</span></div>
-            <small>Load: {check.homepage?.loadTimeMs != null ? `${check.homepage.loadTimeMs} ms` : 'Not measured'}</small>
-            <small>SSL: {check.homepage?.sslValid === true ? 'Valid' : check.homepage?.sslValid === false ? 'Invalid' : 'Unknown'}</small>
-            <small>Content: {check.homepage?.blank === true ? 'Possibly blank' : check.homepage?.blank === false ? 'Present' : 'Unknown'}</small>
-          </div>
-          <CheckResult label="Desktop Contact" result={check.desktop?.contact} />
-          <CheckResult label="Desktop News" result={check.desktop?.news} />
-          <CheckResult label="Mobile Contact" result={check.mobile?.contact} />
-          <CheckResult label="Mobile News" result={check.mobile?.news} />
+          <HomepageResult check={check} homepageStatus={homepageStatus} website={website} />
+          <CheckResult label="Desktop Contact" result={check.desktop?.contact} pauseReason={website.pausedChecks?.contact?.reason} />
+          <CheckResult label="Desktop News" result={check.desktop?.news} pauseReason={website.pausedChecks?.news?.reason} />
+          <CheckResult label="Mobile Contact" result={check.mobile?.contact} pauseReason={website.pausedChecks?.contact?.reason} />
+          <CheckResult label="Mobile News" result={check.mobile?.news} pauseReason={website.pausedChecks?.news?.reason} />
         </div>
         <div className="issue-list">
           <strong>{issues.length ? 'Issues found' : 'No issues found'}</strong>
@@ -484,6 +518,112 @@ function PauseWebsiteDialog({ website, onCancel, onSubmit }) {
       <div className="confirmation-actions">
         <button className="confirmation-cancel" type="button" onClick={onCancel}>Cancel</button>
         <button className="confirmation-accept" type="submit" disabled={!trimmedReason}>Pause website</button>
+      </div>
+    </form>
+  </div>
+}
+
+function PauseChecksDialog({ website, onCancel, onSubmit }) {
+  // Draft of every check: { paused, reason }. Only what changed is sent to the server.
+  const [draft, setDraft] = useState(() => Object.fromEntries(PAUSABLE_CHECKS.map(({ key }) => [key, { paused: Boolean(website?.pausedChecks?.[key]?.paused), reason: website?.pausedChecks?.[key]?.reason || '' }])))
+  const formRef = useRef(null)
+  const cancel = useEffectEvent(() => onCancel())
+
+  useEffect(() => {
+    if (!website) return undefined
+    const previouslyFocused = document.activeElement
+    const previousOverflow = document.body.style.overflow
+    const previousHtmlOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+    formRef.current?.querySelector('input[type="checkbox"]')?.focus({ preventScroll: true })
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        cancel()
+      }
+      if (event.key === 'Tab') {
+        const focusable = formRef.current?.querySelectorAll('input:not(:disabled), button:not(:disabled)')
+        if (!focusable?.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      document.documentElement.style.overflow = previousHtmlOverflow
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus({ preventScroll: true })
+    }
+  }, [website])
+
+  if (!website) return null
+  const saved = (key) => website.pausedChecks?.[key] || {}
+  const changes = {}
+  let missingReason = false
+  for (const { key } of PAUSABLE_CHECKS) {
+    const { paused, reason } = draft[key]
+    const wasPaused = Boolean(saved(key).paused)
+    const trimmed = reason.trim()
+    if (paused && !trimmed) missingReason = true
+    if (paused && (!wasPaused || trimmed !== (saved(key).reason || ''))) changes[key] = { paused: true, reason: trimmed }
+    if (!paused && wasPaused) changes[key] = { paused: false }
+  }
+  const pausedCount = PAUSABLE_CHECKS.filter(({ key }) => draft[key].paused).length
+  const allPaused = pausedCount === PAUSABLE_CHECKS.length
+  const canSave = Object.keys(changes).length > 0 && !missingReason && !allPaused
+
+  function setCheck(key, patch) {
+    setDraft((current) => ({ ...current, [key]: { ...current[key], ...patch } }))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    if (canSave) onSubmit(changes)
+  }
+
+  return <div className="confirmation-backdrop pause-dialog-backdrop" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onCancel()
+  }}>
+    <form ref={formRef} className="confirmation-dialog pause-dialog pause-checks-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-checks-title" aria-describedby="pause-checks-description" onSubmit={submit}>
+      <button className="pause-detail-close" type="button" aria-label="Close" onClick={onCancel}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <div className="pause-dialog-icon" aria-hidden="true"><SiteActionIcon name="pause" /></div>
+      <div className="pause-dialog-heading">
+        <span>Pause specific checks</span>
+        <h2 id="pause-checks-title">{website.name}</h2>
+      </div>
+      <p id="pause-checks-description">{website.url}</p>
+      <p className="pause-dialog-note">Tick the checks you want to stop. The website keeps being monitored, only the ticked checks are skipped and they never create issues. A reason is required for each paused check.</p>
+      <ul className="check-pause-list">
+        {PAUSABLE_CHECKS.map(({ key, label, description }) => {
+          const { paused, reason } = draft[key]
+          return <li key={key} className={paused ? 'is-paused' : ''}>
+            <label className="check-pause-toggle">
+              <input type="checkbox" checked={paused} onChange={(event) => setCheck(key, { paused: event.target.checked })} />
+              <span><strong>{label}</strong><small>{description}</small></span>
+              <em>{paused ? 'Paused' : 'Running'}</em>
+            </label>
+            {paused && <div className="check-pause-reason">
+              <input type="text" aria-label={`Reason for pausing ${label}`} value={reason} maxLength="300" placeholder="Why is this check paused? (required)" onChange={(event) => setCheck(key, { reason: event.target.value })} />
+              {saved(key).paused && saved(key).pausedAt && <small>Paused on {new Date(saved(key).pausedAt).toLocaleString()}</small>}
+            </div>}
+          </li>
+        })}
+      </ul>
+      {allPaused && <p className="check-pause-warning" role="alert">All checks cannot be paused here. Use “Pause monitoring” to pause the whole website instead.</p>}
+      <div className="confirmation-actions">
+        <button className="confirmation-cancel" type="button" onClick={onCancel}>Cancel</button>
+        <button className="confirmation-accept" type="submit" disabled={!canSave}>Save changes</button>
       </div>
     </form>
   </div>
@@ -662,6 +802,7 @@ function App() {
   const confirmationResolver = useRef(null)
   const [pauseWebsite, setPauseWebsite] = useState(null)
   const [pauseReasonWebsite, setPauseReasonWebsite] = useState(null)
+  const [checksWebsite, setChecksWebsite] = useState(null)
   const [summaryFilter, setSummaryFilter] = useState('')
   const [issueFilter, setIssueFilter] = useState('')
   const [navMenuOpen, setNavMenuOpen] = useState(false)
@@ -813,6 +954,8 @@ function App() {
   }, [])
   const closePauseDialog = useCallback(() => setPauseWebsite(null), [])
   const closePauseReason = useCallback(() => setPauseReasonWebsite(null), [])
+  const closeChecksDialog = useCallback(() => setChecksWebsite(null), [])
+  const openChecksDialog = useCallback((website) => { setOpenSiteMenuId(null); setChecksWebsite(website) }, [])
 
   async function request(path, options = {}) {
     const response = await fetch(apiUrl(path), { cache: 'no-store', ...options, headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}`, ...(options.headers || {}) } })
@@ -1033,6 +1176,21 @@ function App() {
       }))
       notifyError(error.message)
     } finally { clearSiteBusy([website._id]) }
+  }
+
+  // Pause or resume single checks (homepage, loading time, news, contact) while the website stays active.
+  async function submitCheckPause(changes) {
+    if (!checksWebsite) return
+    const website = checksWebsite
+    setChecksWebsite(null)
+    markSiteBusy([website._id], 'Updating checks')
+    try {
+      await request(`/websites/${website._id}/checks`, { method: 'PATCH', body: JSON.stringify({ checks: changes }) })
+      const paused = Object.values(changes).filter((change) => change.paused).length
+      const resumed = Object.keys(changes).length - paused
+      notifySuccess([paused && `${paused} ${paused === 1 ? 'check' : 'checks'} paused`, resumed && `${resumed} ${resumed === 1 ? 'check' : 'checks'} resumed`].filter(Boolean).join(', ') + ` for ${website.name}.`)
+      await loadDashboard(query)
+    } catch (error) { notifyError(error.message) } finally { clearSiteBusy([website._id]) }
   }
 
   function openBulkPause() {
@@ -1638,6 +1796,7 @@ function App() {
             onOpenActions={openWebsiteActions}
             onCloseActions={closeWebsiteActions}
             onOpenPaused={setPauseReasonWebsite}
+            onManageChecks={openChecksDialog}
           />)}
           {!loading && !dashboard.websites.length && <p className="muted empty">No websites yet. Add your first monitored site.</p>}
           {!loading && dashboard.websites.length > 0 && progressFilter && !listedWebsites.length && <p className="muted empty">No websites are currently {progressFilter}.</p>}
@@ -1661,7 +1820,7 @@ function App() {
           onRemove={toggleWebsiteSelection}
           onJump={(id) => document.getElementById(`result-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
         />}
-        {resultsView && <CheckReport selectedIds={selectedWebsiteIds} onToggleMark={toggleWebsiteSelection} onSelectVisible={selectVisibleWebsites} onOpenPaused={setPauseReasonWebsite} progressFilter={progressFilter} progressFilterCount={progressFilterCount} summaryFilter={summaryFilter} setSummaryFilter={setSummaryFilter} issueFilter={issueFilter} setIssueFilter={setIssueFilter} websites={dashboard.websites} loading={loading} onOpenActions={openWebsiteActions} openSiteMenuId={openSiteMenuId} closeWebsiteActions={closeWebsiteActions} />}
+        {resultsView && <CheckReport selectedIds={selectedWebsiteIds} onToggleMark={toggleWebsiteSelection} onSelectVisible={selectVisibleWebsites} onOpenPaused={setPauseReasonWebsite} onManageChecks={openChecksDialog} progressFilter={progressFilter} progressFilterCount={progressFilterCount} summaryFilter={summaryFilter} setSummaryFilter={setSummaryFilter} issueFilter={issueFilter} setIssueFilter={setIssueFilter} websites={dashboard.websites} loading={loading} onOpenActions={openWebsiteActions} openSiteMenuId={openSiteMenuId} closeWebsiteActions={closeWebsiteActions} />}
         {activeMenuWebsite && siteMenuPosition && <div className={`site-actions-backdrop ${siteMenuClosing ? 'is-closing' : ''}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeWebsiteActions()
         }} onWheelCapture={(event) => {
@@ -1687,6 +1846,7 @@ function App() {
                 setOpenSiteMenuId(null)
                 setPauseReasonWebsite(activeMenuWebsite)
               }}><SiteActionIcon name="info" />Why paused?</button>}
+              <button type="button" onClick={() => openChecksDialog(activeMenuWebsite)} disabled={!activeMenuWebsite.active} title={activeMenuWebsite.active ? 'Pause only the homepage, loading time, news or contact check' : 'Resume monitoring first'}><SiteActionIcon name="pause" />Pause specific checks</button>
               <button type="button" onClick={() => toggleWebsite(activeMenuWebsite)}><SiteActionIcon name={activeMenuWebsite.active ? 'pause' : 'play'} />{activeMenuWebsite.active ? 'Pause monitoring' : 'Resume monitoring'}</button>
               <button className="danger" type="button" onClick={() => deleteWebsite(activeMenuWebsite)} disabled={deletingWebsites}><SiteActionIcon name="delete" />Delete website</button>
             </nav>
@@ -1775,6 +1935,12 @@ function App() {
       website={pauseWebsite}
       onCancel={closePauseDialog}
       onSubmit={submitPauseReason}
+    />
+    <PauseChecksDialog
+      key={checksWebsite?._id || 'checks-closed'}
+      website={checksWebsite}
+      onCancel={closeChecksDialog}
+      onSubmit={submitCheckPause}
     />
     <PauseReasonDialog
       website={pauseReasonWebsite}
