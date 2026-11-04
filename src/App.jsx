@@ -550,6 +550,15 @@ function PauseReasonDialog({ website, onClose, onResume }) {
   </div>
 }
 
+// A run of marked websites is named after what it checks, so "All websites checked" never appears after re-checking only a few sites.
+function runProgressTitle(progress) {
+  const selected = progress?.scope === 'selected'
+  if (progress?.status === 'running') return selected ? 'Checking selected websites' : 'Checking websites'
+  if (progress?.status === 'cancelled') return 'Last run cancelled'
+  if (progress?.status === 'completed') return selected ? 'Selected websites checked' : 'All websites checked'
+  return 'Website check progress'
+}
+
 function isCheckOpen(website) {
   return ['pending', 'processing'].includes(website?.currentCheck?.status)
 }
@@ -630,6 +639,7 @@ function App() {
   const [sheetImportStatus, setSheetImportStatus] = useState('')
   const [googleSheetStatus, setGoogleSheetStatus] = useState(null)
   const [googleSheetBusy, setGoogleSheetBusy] = useState(false)
+  const [googleSheetSyncing, setGoogleSheetSyncing] = useState(false)
   const [googleSheetMode, setGoogleSheetMode] = useState('new')
   const [googleSheetUrl, setGoogleSheetUrl] = useState('')
   const [googleSheetSetupOpen, setGoogleSheetSetupOpen] = useState(false)
@@ -812,7 +822,11 @@ function App() {
       setToken(null)
       throw new Error('Your session has expired. Please sign in again.')
     }
-    if (!response.ok) throw new Error(data.error || 'Request failed.')
+    if (!response.ok) {
+      const error = new Error(data.error || 'Request failed.')
+      error.code = data.code
+      throw error
+    }
     return data
   }
 
@@ -887,6 +901,17 @@ function App() {
       .catch((error) => notifyError(error.message))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
+
+  // Keeps "N waiting" and sync problems on the sheet card up to date while results are being written.
+  useEffect(() => {
+    if (!token || !googleSheetStatus?.spreadsheetUrl) return undefined
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      request('/google-sheets/status').then(setGoogleSheetStatus).catch(() => {})
+    }, 8000)
+    return () => clearInterval(timer)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, googleSheetStatus?.spreadsheetUrl])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -1137,6 +1162,17 @@ function App() {
     }
   }
 
+  async function syncSheetNow() {
+    setGoogleSheetSyncing(true)
+    try {
+      const result = await request('/google-sheets/sync-now', { method: 'POST' })
+      notifySuccess(result.synced ? `${result.synced} ${result.synced === 1 ? 'result' : 'results'} written to the sheet.` : 'The sheet is up to date.')
+    } catch (error) { notifyError(error.message) } finally {
+      request('/google-sheets/status').then(setGoogleSheetStatus).catch(() => {})
+      setGoogleSheetSyncing(false)
+    }
+  }
+
   async function copyWebsiteUrl(website) {
     setOpenSiteMenuId(null)
     try {
@@ -1341,6 +1377,17 @@ function App() {
       const result = await request('/google-sheets/oauth/url')
       window.location.assign(result.url)
     } catch (error) {
+      if (error.code === 'GOOGLE_AUTH_REVOKED') {
+        setGoogleSheetStatus((current) => ({
+          ...current,
+          connected: false,
+          email: null,
+          spreadsheetUrl: null
+        }))
+        setGoogleSheetUrl('')
+        setGoogleSheetSetupOpen(false)
+        setGoogleSheetMode('new')
+      }
       notifyError(error.message)
       setGoogleSheetBusy(false)
     }
@@ -1402,7 +1449,7 @@ function App() {
   const nbRunDisabled = !nbWorkerOnline || (nbRunning && !nbPriorityRun)
   const nbRunLabel = !nbWorkerOnline ? (nbRunning ? 'Waiting for worker...' : 'Worker offline') : nbPriorityRun ? `Run marked first (${selectedWebsiteIds.length})` : nbRunning ? 'Checks running...' : selectedWebsiteIds.length ? `Run selected (${selectedWebsiteIds.length}) checks` : 'Run all checks'
     const nbProgressDetail = `${nbProgress.processing || 0} checking · ${nbProgress.queued || 0} queued · ${Math.max(0, (nbProgress.pending || 0) - (nbProgress.queued || 0))} waiting`
-  const nbProgressTitle = nbProgress.status === 'running' ? 'Checking websites' : nbProgress.status === 'cancelled' ? 'Last run cancelled' : nbProgress.status === 'completed' ? 'All websites checked' : 'Website check progress'
+  const nbProgressTitle = runProgressTitle(nbProgress)
   const pausedCount = dashboard.websites.filter((website) => !website.active).length
   // The bar steps aside while the add/import sheet or the navigation menu is open, so it never covers them.
   const showSelectionBar = selectedWebsiteIds.length > 0 && !toolsOpen && !navMenuOpen
@@ -1510,7 +1557,7 @@ function App() {
           <button type="button" className="nb-menu-progress-link" onClick={jumpToProgress}>
             <span className="nb-menu-progress-top"><span>{nbProgressTitle}</span><b>{nbProgress.percent || 0}%</b></span>
             <span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
-            <small>{nbProgress.completed || 0} of {nbProgress.total || 0} websites checked</small>
+            <small>{nbProgress.completed || 0} of {nbProgress.total || 0} {nbProgress.scope === 'selected' ? 'selected ' : ''}websites checked</small>
           </button>
           <div className="nb-menu-chips">{progressChips.map((chip) => <button type="button" key={chip.key} className={`progress-chip${progressFilter === chip.key ? ' active' : ''}`} aria-pressed={progressFilter === chip.key} disabled={chip.count === 0 && progressFilter !== chip.key} onClick={() => openProgressFilter(chip.key)}>{chip.count} {chip.label}</button>)}</div>
         </div>
@@ -1534,8 +1581,8 @@ function App() {
       </section>}
       <section className="run-progress" id="run-progress" aria-label="Website check progress">
       <div className="progress-heading">
-        <strong>{dashboard.stats.runProgress.status === 'running' ? 'Checking websites' : dashboard.stats.runProgress.status === 'cancelled' ? 'Last run cancelled' : dashboard.stats.runProgress.status === 'completed' ? 'All websites checked' : 'Website check progress'}</strong>
-        <span>{dashboard.stats.runProgress.completed} of {dashboard.stats.runProgress.total} websites checked</span>
+        <strong>{runProgressTitle(dashboard.stats.runProgress)}</strong>
+        <span>{dashboard.stats.runProgress.completed} of {dashboard.stats.runProgress.total} {dashboard.stats.runProgress.scope === 'selected' ? 'selected ' : ''}websites checked</span>
         <b>{dashboard.stats.runProgress.percent}%</b>
       </div>
       <div className="progress-track" role="progressbar" aria-label="Check completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={dashboard.stats.runProgress.percent}>
@@ -1661,7 +1708,7 @@ function App() {
                 <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h4" /></svg>
               </span>
               <div><h2>Results sheet</h2><p className="panel-sub">Save every check to Google Sheets</p></div>
-              {googleSheetStatus?.spreadsheetUrl && <span className="results-sheet-badge"><span />Syncing</span>}
+              {googleSheetStatus?.spreadsheetUrl && <span className={`results-sheet-badge${googleSheetStatus.lastSyncError ? ' is-problem' : googleSheetStatus.pending ? ' is-waiting' : ''}`}><span />{googleSheetStatus.lastSyncError ? 'Sync problem' : googleSheetStatus.pending ? `${googleSheetStatus.pending} waiting` : 'Synced'}</span>}
             </div>
             {!googleSheetStatus ? <p className="muted results-sheet-copy">Checking Google Sheets connection…</p>
               : !googleSheetStatus.configured ? <p className="muted results-sheet-copy">Google Sheets is not configured on the server.</p>
@@ -1680,7 +1727,9 @@ function App() {
                         setGoogleSheetMode('new')
                         setGoogleSheetSetupOpen(true)
                       }}>Change destination</button>
+                      {(googleSheetStatus.pending > 0 || googleSheetStatus.lastSyncError) && <button className="google-sheet-link-button" type="button" onClick={syncSheetNow} disabled={googleSheetSyncing} aria-busy={googleSheetSyncing}>{googleSheetSyncing ? 'Syncing…' : 'Sync now'}</button>}
                     </div>
+                    {googleSheetStatus.lastSyncError && <p className="results-sheet-problem" role="status">Last sync failed: {googleSheetStatus.lastSyncError} It will retry automatically.</p>}
                   </>}
                   {(!googleSheetStatus.spreadsheetUrl || googleSheetSetupOpen) && <>
                     <p className="results-sheet-copy">{googleSheetStatus.spreadsheetUrl ? 'Choose a new destination' : 'Choose where to save results'}</p>
