@@ -590,42 +590,167 @@ function PauseChecksDialog({ website, onCancel, onSubmit }) {
     if (canSave) onSubmit(changes)
   }
 
+  const changeCount = Object.keys(changes).length
+  const footerNote = allPaused ? 'At least one check must keep running.' : missingReason ? 'Add a reason for every paused check.' : changeCount ? `${changeCount} ${changeCount === 1 ? 'change' : 'changes'} to save` : 'No changes yet'
+
   return <div className="confirmation-backdrop pause-dialog-backdrop" onMouseDown={(event) => {
     if (event.target === event.currentTarget) onCancel()
   }}>
     <form ref={formRef} className="confirmation-dialog pause-dialog pause-checks-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-checks-title" aria-describedby="pause-checks-description" onSubmit={submit}>
-      <button className="pause-detail-close" type="button" aria-label="Close" onClick={onCancel}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-      </button>
-      <div className="pause-dialog-icon" aria-hidden="true"><SiteActionIcon name="pause" /></div>
-      <div className="pause-dialog-heading">
-        <span>Pause specific checks</span>
-        <h2 id="pause-checks-title">{website.name}</h2>
+      <header className="pcd-header">
+        <div className="pause-dialog-icon" aria-hidden="true"><SiteActionIcon name="pause" /></div>
+        <div className="pcd-heading">
+          <span className="pcd-eyebrow">Pause specific checks</span>
+          <h2 id="pause-checks-title">{website.name}</h2>
+          <a href={website.url} target="_blank" rel="noreferrer" title={website.url}>{website.url}</a>
+        </div>
+        <span className="pcd-summary" aria-live="polite"><strong>{pausedCount}</strong> of {PAUSABLE_CHECKS.length} paused</span>
+        <button className="pause-detail-close" type="button" aria-label="Close" onClick={onCancel}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      <div className="pcd-body">
+        <p id="pause-checks-description" className="pcd-note">Switch off the checks you want to skip. The website keeps being monitored, paused checks never create issues, and each one needs a reason.</p>
+        <ul className="check-pause-list">
+          {PAUSABLE_CHECKS.map(({ key, label, description }) => {
+            const { paused, reason } = draft[key]
+            const reasonMissing = paused && !reason.trim()
+            return <li key={key} className={paused ? 'is-paused' : ''}>
+              <label className="check-pause-toggle">
+                <span className="pcd-copy"><strong>{label}</strong><small>{description}</small></span>
+                <span className={`pcd-state ${paused ? 'paused' : 'running'}`}>{paused ? 'Paused' : 'Running'}</span>
+                <span className="pcd-switch">
+                  <input type="checkbox" role="switch" aria-label={`${label} is running`} checked={!paused} onChange={(event) => {
+                    setCheck(key, { paused: !event.target.checked })
+                    if (!event.target.checked) requestAnimationFrame(() => formRef.current?.querySelector(`#pause-reason-${key}`)?.focus({ preventScroll: false }))
+                  }} />
+                  <span aria-hidden="true" />
+                </span>
+              </label>
+              {paused && <div className="check-pause-reason">
+                <label htmlFor={`pause-reason-${key}`}>Reason <b>Required</b></label>
+                <input id={`pause-reason-${key}`} type="text" className={reasonMissing ? 'is-invalid' : ''} value={reason} maxLength="300" placeholder="Why is this check paused?" aria-invalid={reasonMissing} onChange={(event) => setCheck(key, { reason: event.target.value })} />
+                <div className="check-pause-meta">
+                  <small>{saved(key).paused && saved(key).pausedAt ? `Paused on ${dateOnly(saved(key).pausedAt)}, ${timeOnly(saved(key).pausedAt)}` : 'Will be paused when you save'}</small>
+                  <small>{reason.length}/300</small>
+                </div>
+              </div>}
+            </li>
+          })}
+        </ul>
+        {allPaused && <p className="check-pause-warning" role="alert">All checks cannot be paused here. Use “Pause monitoring” to pause the whole website instead.</p>}
       </div>
-      <p id="pause-checks-description">{website.url}</p>
-      <p className="pause-dialog-note">Tick the checks you want to stop. The website keeps being monitored, only the ticked checks are skipped and they never create issues. A reason is required for each paused check.</p>
-      <ul className="check-pause-list">
-        {PAUSABLE_CHECKS.map(({ key, label, description }) => {
-          const { paused, reason } = draft[key]
-          return <li key={key} className={paused ? 'is-paused' : ''}>
-            <label className="check-pause-toggle">
-              <input type="checkbox" checked={paused} onChange={(event) => setCheck(key, { paused: event.target.checked })} />
-              <span><strong>{label}</strong><small>{description}</small></span>
-              <em>{paused ? 'Paused' : 'Running'}</em>
-            </label>
-            {paused && <div className="check-pause-reason">
-              <input type="text" aria-label={`Reason for pausing ${label}`} value={reason} maxLength="300" placeholder="Why is this check paused? (required)" onChange={(event) => setCheck(key, { reason: event.target.value })} />
-              {saved(key).paused && saved(key).pausedAt && <small>Paused on {new Date(saved(key).pausedAt).toLocaleString()}</small>}
-            </div>}
-          </li>
-        })}
-      </ul>
-      {allPaused && <p className="check-pause-warning" role="alert">All checks cannot be paused here. Use “Pause monitoring” to pause the whole website instead.</p>}
-      <div className="confirmation-actions">
-        <button className="confirmation-cancel" type="button" onClick={onCancel}>Cancel</button>
-        <button className="confirmation-accept" type="submit" disabled={!canSave}>Save changes</button>
-      </div>
+      <footer className="pcd-footer">
+        <span className={`pcd-footer-note${changeCount && !missingReason && !allPaused ? ' has-changes' : ''}`}>{footerNote}</span>
+        <div className="confirmation-actions">
+          <button className="confirmation-cancel" type="button" onClick={onCancel}>Cancel</button>
+          <button className="confirmation-accept" type="submit" disabled={!canSave}>Save changes</button>
+        </div>
+      </footer>
     </form>
+  </div>
+}
+
+const dateOnly = (value) => value ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+const timeOnly = (value) => value ? new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''
+
+// Latest result of one paused check as small chips: one chip for homepage / loading time, Desktop + Mobile for news / contact.
+function pausedCheckResult(website, checkKey) {
+  const check = website.lastCheck
+  if (!check) return [{ key: 'none', label: 'No result yet', tone: 'none' }]
+  if (checkKey === 'homepage') {
+    if (check.homepage?.statusCode != null) return [{ key: 'http', label: `HTTP ${check.homepage.statusCode}`, tone: check.homepage.statusCode >= 400 ? 'bad' : 'ok' }]
+    return check.homepage?.error ? [{ key: 'err', label: summarizeIssue(check.homepage.error).replace(/^Website:\s*/, ''), tone: 'bad' }] : [{ key: 'none', label: 'Unavailable', tone: 'none' }]
+  }
+  if (checkKey === 'loadTime') {
+    return check.homepage?.loadTimeMs != null
+      ? [{ key: 'ms', label: `${check.homepage.loadTimeMs} ms`, tone: check.homepage.loadTimeMs >= 5000 ? 'bad' : 'ok' }]
+      : [{ key: 'none', label: 'Not measured', tone: 'none' }]
+  }
+  const chips = [['desktop', 'Desktop'], ['mobile', 'Mobile']].map(([device, name]) => {
+    const status = check[device]?.[checkKey]?.status
+    if (!status) return null
+    const tone = status === 'working' ? 'ok' : status === 'missing' || status === 'error' ? 'bad' : status === 'paused' ? 'paused' : 'none'
+    return { key: device, label: `${name} · ${resultLabel(status)}`, tone }
+  }).filter(Boolean)
+  return chips.length ? chips : [{ key: 'none', label: 'No result yet', tone: 'none' }]
+}
+
+function PausedCheckSitesDialog({ checkKey, websites, onClose, onManage }) {
+  const closeButtonRef = useRef(null)
+  const [filter, setFilter] = useState('')
+  const item = PAUSABLE_CHECKS.find(({ key }) => key === checkKey)
+  const close = useEffectEvent(() => onClose())
+
+  useEffect(() => {
+    if (!item) return undefined
+    const previouslyFocused = document.activeElement
+    const previousBodyOverflow = document.body.style.overflow
+    const previousHtmlOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+    closeButtonRef.current?.focus({ preventScroll: true })
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        close()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousHtmlOverflow
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus({ preventScroll: true })
+    }
+  }, [item])
+
+  if (!item) return null
+  const pausedSites = websites.filter((website) => website.active && website.pausedChecks?.[checkKey]?.paused)
+  const needle = filter.trim().toLowerCase()
+  const visibleSites = needle ? pausedSites.filter((website) => `${website.name} ${website.url} ${website.pausedChecks?.[checkKey]?.reason || ''}`.toLowerCase().includes(needle)) : pausedSites
+
+  return <div className="confirmation-backdrop pause-detail-backdrop" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onClose()
+  }}>
+    <section className="confirmation-dialog paused-check-list-dialog" role="dialog" aria-modal="true" aria-labelledby="paused-check-list-title" aria-describedby="paused-check-list-description">
+      <header className="pcl-header">
+        <div className="pause-detail-icon" aria-hidden="true"><SiteActionIcon name="pause" /></div>
+        <div className="pcl-heading">
+          <span className="pause-detail-label">Specific check paused</span>
+          <h2 id="paused-check-list-title">{item.label}</h2>
+          <p id="paused-check-list-description">{item.description}</p>
+        </div>
+        <span className="pcl-count" aria-live="polite"><strong>{pausedSites.length}</strong>{pausedSites.length === 1 ? 'site paused' : 'sites paused'}</span>
+        <button className="pause-detail-close" type="button" aria-label="Close paused checks" onClick={onClose}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      {pausedSites.length === 0 ? <div className="paused-check-empty">No websites have this check paused.</div> : <>
+        {pausedSites.length > 4 && <div className="pcl-toolbar">
+          <input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by website or reason…" aria-label="Filter paused sites" />
+          <span>{visibleSites.length} of {pausedSites.length}</span>
+        </div>}
+        <div className="paused-check-table-wrap">
+          <table className="paused-check-table">
+            <thead><tr><th scope="col">Website</th><th scope="col">Pause reason</th><th scope="col">Latest result</th><th scope="col">Paused at</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>{visibleSites.length === 0 ? <tr className="pcl-no-match"><td colSpan="5">No paused sites match “{filter.trim()}”.</td></tr> : visibleSites.map((website) => {
+              const pause = website.pausedChecks?.[checkKey] || {}
+              return <tr key={website._id}>
+                <td data-label="Website" className="pcl-site"><strong title={website.name}>{website.name}</strong><a href={website.url} target="_blank" rel="noreferrer" title={website.url}>{website.url}</a></td>
+                <td data-label="Pause reason" className="pcl-reason"><span title={pause.reason || ''}>{pause.reason || <em>No reason recorded</em>}</span></td>
+                <td data-label="Latest result" className="pcl-result"><div className="pcl-chips">{pausedCheckResult(website, checkKey).map((chip) => <span key={chip.key} className={`paused-check-result ${chip.tone}`}>{chip.label}</span>)}</div></td>
+                <td data-label="Paused at" className="pcl-date">{pause.pausedAt ? <><strong>{dateOnly(pause.pausedAt)}</strong><small>{timeOnly(pause.pausedAt)}</small></> : <em>Not recorded</em>}</td>
+                <td className="pcl-action"><button type="button" onClick={() => { onClose(); onManage(website) }}>Manage</button></td>
+              </tr>
+            })}</tbody>
+          </table>
+        </div>
+      </>}
+      <div className="confirmation-actions">
+        <button ref={closeButtonRef} className="confirmation-accept" type="button" onClick={onClose}>Close</button>
+      </div>
+    </section>
   </div>
 }
 
@@ -803,6 +928,8 @@ function App() {
   const [pauseWebsite, setPauseWebsite] = useState(null)
   const [pauseReasonWebsite, setPauseReasonWebsite] = useState(null)
   const [checksWebsite, setChecksWebsite] = useState(null)
+  const [pausedCheckDialogKey, setPausedCheckDialogKey] = useState(null)
+  const [pausedCheckMenuOpen, setPausedCheckMenuOpen] = useState(false)
   const [summaryFilter, setSummaryFilter] = useState('')
   const [issueFilter, setIssueFilter] = useState('')
   const [navMenuOpen, setNavMenuOpen] = useState(false)
@@ -839,6 +966,19 @@ function App() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [navMenuOpen])
+  useEffect(() => {
+    if (!pausedCheckMenuOpen) return undefined
+    const closeMenu = (event) => {
+      if (event.type === 'keydown' && event.key === 'Escape') setPausedCheckMenuOpen(false)
+      if (event.type === 'pointerdown' && !event.target.closest('.paused-check-progress-menu')) setPausedCheckMenuOpen(false)
+    }
+    window.addEventListener('keydown', closeMenu)
+    window.addEventListener('pointerdown', closeMenu)
+    return () => {
+      window.removeEventListener('keydown', closeMenu)
+      window.removeEventListener('pointerdown', closeMenu)
+    }
+  }, [pausedCheckMenuOpen])
   const toolsCloseButtonRef = useRef(null)
   const siteMenuCloseButtonRef = useRef(null)
 
@@ -1609,6 +1749,8 @@ function App() {
     const nbProgressDetail = `${nbProgress.processing || 0} checking · ${nbProgress.queued || 0} queued · ${Math.max(0, (nbProgress.pending || 0) - (nbProgress.queued || 0))} waiting`
   const nbProgressTitle = runProgressTitle(nbProgress)
   const pausedCount = dashboard.websites.filter((website) => !website.active).length
+  // Server sends this list without the search filter; fall back to the visible list for older servers.
+  const pausedCheckSites = (dashboard.pausedCheckWebsites || dashboard.websites).filter((website) => website.active)
   // The bar steps aside while the add/import sheet or the navigation menu is open, so it never covers them.
   const showSelectionBar = selectedWebsiteIds.length > 0 && !toolsOpen && !navMenuOpen
   const selectedItems = dashboard.websites.flatMap((website, index) => selectedIdSet.has(website._id) ? [{ website, number: index + 1 }] : [])
@@ -1702,6 +1844,15 @@ function App() {
           <a href="#websites" className={!resultsView ? 'active' : ''} aria-current={!resultsView ? 'page' : undefined} onClick={(event) => { event.preventDefault(); openWebsitesView() }}>Websites</a>
           <a href="#check-results" className={resultsView ? 'active' : ''} aria-current={resultsView ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigateResultsView(true); setNavMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Check results</a>
         </nav>
+        <div className="nb-menu-head"><span>Check progress</span></div>
+        <div className="nb-menu-progress">
+          <button type="button" className="nb-menu-progress-link" onClick={jumpToProgress}>
+            <span className="nb-menu-progress-top"><span>{nbProgressTitle}</span><b>{nbProgress.percent || 0}%</b></span>
+            <span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
+            <small>{nbProgress.completed || 0} of {nbProgress.total || 0} {nbProgress.scope === 'selected' ? 'selected ' : ''}websites checked</small>
+          </button>
+          <div className="nb-menu-chips">{progressChips.map((chip) => <button type="button" key={chip.key} className={`progress-chip${progressFilter === chip.key ? ' active' : ''}`} aria-pressed={progressFilter === chip.key} disabled={chip.count === 0 && progressFilter !== chip.key} onClick={() => openProgressFilter(chip.key)}>{chip.count} {chip.label}</button>)}</div>
+        </div>
         <div className="nb-menu-head">
           <span>Overview</span>
           <span className={`live-dot ${nbWorkerOnline ? '' : 'worker-offline'}`}><span className="live-pulse" aria-hidden="true" /><span>Worker {dashboard.stats.worker?.status || 'offline'}</span></span>
@@ -1710,14 +1861,6 @@ function App() {
           {navStats.map((stat) => <button type="button" key={stat.key} className={`nb-tile${stat.tone ? ` ${stat.tone}` : ''}`} aria-pressed={stat.pressed === undefined ? undefined : stat.pressed} onClick={stat.onClick}>
             <span>{stat.tone && <i aria-hidden="true" />}{stat.label}</span><strong>{stat.value}</strong>
           </button>)}
-        </div>
-        <div className="nb-menu-progress">
-          <button type="button" className="nb-menu-progress-link" onClick={jumpToProgress}>
-            <span className="nb-menu-progress-top"><span>{nbProgressTitle}</span><b>{nbProgress.percent || 0}%</b></span>
-            <span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
-            <small>{nbProgress.completed || 0} of {nbProgress.total || 0} {nbProgress.scope === 'selected' ? 'selected ' : ''}websites checked</small>
-          </button>
-          <div className="nb-menu-chips">{progressChips.map((chip) => <button type="button" key={chip.key} className={`progress-chip${progressFilter === chip.key ? ' active' : ''}`} aria-pressed={progressFilter === chip.key} disabled={chip.count === 0 && progressFilter !== chip.key} onClick={() => openProgressFilter(chip.key)}>{chip.count} {chip.label}</button>)}</div>
         </div>
         <button type="button" className="primary nb-menu-run" onClick={() => { setNavMenuOpen(false); runAll() }} disabled={nbRunDisabled} aria-busy={nbRunning}>{nbRunning && <span className="button-spinner" aria-hidden="true" />}{nbRunLabel}</button>
         {nbRunning && <button type="button" className="cancel-button" onClick={cancelCurrentRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel run'}</button>}
@@ -1742,6 +1885,20 @@ function App() {
         <strong>{runProgressTitle(dashboard.stats.runProgress)}</strong>
         <span>{dashboard.stats.runProgress.completed} of {dashboard.stats.runProgress.total} {dashboard.stats.runProgress.scope === 'selected' ? 'selected ' : ''}websites checked</span>
         <b>{dashboard.stats.runProgress.percent}%</b>
+        <div className="paused-check-progress-menu">
+          <button className="paused-check-progress-trigger site-menu-trigger" type="button" aria-label="View paused specific checks" aria-haspopup="menu" aria-expanded={pausedCheckMenuOpen} onClick={() => setPausedCheckMenuOpen((current) => !current)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+          </button>
+          {pausedCheckMenuOpen && <div className="paused-check-progress-popover" role="menu" aria-label="Paused specific checks">
+            <span className="paused-check-progress-label">Paused specific checks</span>
+            {PAUSABLE_CHECKS.map(({ key, label }) => {
+              const count = pausedCheckSites.filter((website) => website.pausedChecks?.[key]?.paused).length
+              return <button type="button" role="menuitem" key={key} className={count ? '' : 'is-empty'} onClick={() => { setPausedCheckMenuOpen(false); setPausedCheckDialogKey(key) }}>
+                <span>{label}</span><b>{count}</b>
+              </button>
+            })}
+          </div>}
+        </div>
       </div>
       <div className="progress-track" role="progressbar" aria-label="Check completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={dashboard.stats.runProgress.percent}>
         <span style={{ width: `${dashboard.stats.runProgress.percent}%` }}></span>
@@ -1941,6 +2098,13 @@ function App() {
       website={checksWebsite}
       onCancel={closeChecksDialog}
       onSubmit={submitCheckPause}
+    />
+    <PausedCheckSitesDialog
+      key={pausedCheckDialogKey || 'paused-closed'}
+      checkKey={pausedCheckDialogKey}
+      websites={pausedCheckSites}
+      onClose={() => setPausedCheckDialogKey(null)}
+      onManage={openChecksDialog}
     />
     <PauseReasonDialog
       website={pauseReasonWebsite}
