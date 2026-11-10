@@ -62,10 +62,11 @@ function HomepageResult({ check, homepageStatus, website }) {
   const reasonOf = (key) => website?.pausedChecks?.[key]?.reason
   const homepagePaused = paused.has('homepage')
   return <div className="check-result">
-    <div className="check-result-heading"><strong>Homepage</strong><span className={`result-status ${homepagePaused ? 'paused' : homepageStatus}`}>{homepagePaused ? 'Paused' : check.homepage?.statusCode ? `HTTP ${check.homepage.statusCode}` : 'Unavailable'}</span></div>
+    <div className="check-result-heading"><strong>Homepage</strong><span className={`result-status ${homepagePaused && !check.homepage?.suspended ? 'paused' : homepageStatus}`}>{homepagePaused && !check.homepage?.suspended ? 'Paused' : check.homepage?.suspended ? 'Suspended' : check.homepage?.statusCode ? `HTTP ${check.homepage.statusCode}` : 'Unavailable'}</span></div>
     <small>Load: {paused.has('loadTime') ? 'Paused' : check.homepage?.loadTimeMs != null ? `${check.homepage.loadTimeMs} ms` : 'Not measured'}</small>
     <small>SSL: {homepagePaused ? 'Paused' : check.homepage?.sslValid === true ? 'Valid' : check.homepage?.sslValid === false ? 'Invalid' : 'Unknown'}</small>
     <small>Content: {homepagePaused ? 'Paused' : check.homepage?.blank === true ? 'Possibly blank' : check.homepage?.blank === false ? 'Present' : 'Unknown'}</small>
+    {check.homepage?.suspended && <small className="result-error">Account suspended</small>}
     {homepagePaused && reasonOf('homepage') && <small>Homepage check paused: {reasonOf('homepage')}</small>}
     {paused.has('loadTime') && reasonOf('loadTime') && <small>Loading time paused: {reasonOf('loadTime')}</small>}
   </div>
@@ -223,7 +224,7 @@ const CheckReport = memo(function CheckReport({ websites, loading, onOpenActions
         const statusLabel = status === 'not-checked' ? 'Not checked' : status === 'processing' ? 'Checking' : status === 'pending' ? 'Queued' : status.charAt(0).toUpperCase() + status.slice(1)
         const statusClass = status === 'processing' ? 'checking' : status === 'pending' ? 'queued' : ['healthy', 'warning', 'critical', 'paused', 'cancelled'].includes(status) ? status : 'pending'
         const homepageIssue = issues.some((issue) => issue.startsWith('Main website'))
-        const homepageStatus = homepageIssue ? (!check?.homepage?.statusCode || check.homepage.statusCode >= 500 || check.homepage.sslValid === false ? 'error' : 'warning') : 'working'
+        const homepageStatus = homepageIssue ? (check.homepage?.suspended || !check?.homepage?.statusCode || check.homepage.statusCode >= 500 || check.homepage.sslValid === false ? 'error' : 'warning') : 'working'
         const checkPercent = status === 'processing' ? currentCheck?.progressPercent || 0 : status === 'pending' ? 0 : 100
         const mobilePercent = status === 'processing' ? currentCheck?.mobileProgressPercent || 0 : status === 'pending' ? 0 : 100
         const checkStage = status === 'processing' ? currentCheck?.progressStage || 'Checking website' : status === 'pending' ? 'Queued' : 'Complete'
@@ -306,7 +307,7 @@ const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isEx
   const currentCheck = website.active ? website.currentCheck : null
   const issues = website.active ? check?.issues || [] : []
   const homepageIssue = issues.some((issue) => issue.startsWith('Main website'))
-  const homepageCritical = !check?.homepage?.statusCode || check.homepage.statusCode >= 500 || check.homepage.sslValid === false
+  const homepageCritical = check?.homepage?.suspended || !check?.homepage?.statusCode || check.homepage.statusCode >= 500 || check.homepage.sslValid === false
   const homepageStatus = homepageIssue ? (homepageCritical ? 'error' : 'warning') : 'working'
   const rowStatus = !website.active ? 'paused' : currentCheck?.status || check?.status || 'not-checked'
   const rowStatusLabel = rowStatus === 'processing' ? 'Checking' : rowStatus === 'pending' ? 'Queued' : rowStatus === 'cancelled' ? 'Cancelled' : rowStatus === 'not-checked' ? 'Not checked' : rowStatus === 'paused' ? 'Paused' : rowStatus.charAt(0).toUpperCase() + rowStatus.slice(1)
