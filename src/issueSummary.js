@@ -21,6 +21,9 @@ export function summarizeIssue(issue) {
   if (!detail && /\bHTTP\s+\d{3}\b/i.test(text)) {
     detail = `HTTP ${text.match(/\bHTTP\s+(\d{3})\b/i)[1]} error.`
   }
+  if (!detail && /browser verification challenge/i.test(text)) {
+    detail = 'Blocked by a browser verification challenge; navigation checks could not be verified.'
+  }
   if (!detail && /not added|missing/i.test(text)) detail = 'Not found in the menu.'
   if (!detail && /menu could not be opened/i.test(text)) detail = 'Menu could not be opened.'
   if (!detail && /could not be opened|unable to open/i.test(text)) detail = 'Could not be reached.'

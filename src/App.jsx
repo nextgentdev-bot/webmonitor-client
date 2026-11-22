@@ -67,6 +67,7 @@ function HomepageResult({ check, homepageStatus, website }) {
     <small>SSL: {homepagePaused ? 'Paused' : check.homepage?.sslValid === true ? 'Valid' : check.homepage?.sslValid === false ? 'Invalid' : 'Unknown'}</small>
     <small>Content: {homepagePaused ? 'Paused' : check.homepage?.blank === true ? 'Possibly blank' : check.homepage?.blank === false ? 'Present' : 'Unknown'}</small>
     {check.homepage?.suspended && <small className="result-error">Account suspended</small>}
+    {check.homepage?.verificationRequired && <small className="result-error">Browser verification blocked navigation checks</small>}
     {homepagePaused && reasonOf('homepage') && <small>Homepage check paused: {reasonOf('homepage')}</small>}
     {paused.has('loadTime') && reasonOf('loadTime') && <small>Loading time paused: {reasonOf('loadTime')}</small>}
   </div>
