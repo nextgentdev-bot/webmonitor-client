@@ -16,7 +16,7 @@ function addDays(isoDate, days) {
   return date.toISOString().slice(0, 10)
 }
 
-const RANGE_PRESETS = [
+const ANALYTICS_RANGE_PRESETS = [
   { key: 'today', label: 'Today' },
   { key: '7d', label: '7 days' },
   { key: '28d', label: '28 days' },
@@ -24,14 +24,77 @@ const RANGE_PRESETS = [
   { key: 'month', label: 'This month' }
 ]
 
-function presetRange(key, today) {
+const SEARCH_CONSOLE_RANGE_PRESETS = [
+  { key: '24h', label: 'Yesterday' },
+  { key: '7d', label: '7 days' },
+  { key: '28d', label: '28 days' },
+  { key: '3m', label: '3 months' }
+]
+
+// One simple choice that sets both sources at once.
+const QUICK_PERIODS = [
+  { key: 'latest', label: 'Latest', ga: 'today', sc: '24h', hint: 'Visitors: today. Google Search: yesterday (the newest full day).' },
+  { key: '7d', label: 'Last 7 days', ga: '7d', sc: '7d', hint: 'The past 7 days for both.' },
+  { key: '28d', label: 'Last 28 days', ga: '28d', sc: '28d', hint: 'The past 28 days for both.' },
+  { key: '3m', label: 'Last 3 months', ga: '90d', sc: '3m', hint: 'Visitors: past 90 days. Google Search: past 3 months.' }
+]
+
+const GUIDE_KEY = 'webMonitor.trafficGuideHidden'
+
+function readGuideHidden() {
+  try { return window.localStorage.getItem(GUIDE_KEY) === '1' } catch { return false }
+}
+
+function writeGuideHidden(hidden) {
+  try {
+    if (hidden) window.localStorage.setItem(GUIDE_KEY, '1')
+    else window.localStorage.removeItem(GUIDE_KEY)
+  } catch { /* storage can be unavailable; the guide simply won't be remembered */ }
+}
+
+function subtractMonths(isoDate, months) {
+  const date = new Date(`${isoDate}T00:00:00.000Z`)
+  const day = date.getUTCDate()
+  date.setUTCDate(1)
+  date.setUTCMonth(date.getUTCMonth() - months)
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate()
+  date.setUTCDate(Math.min(day, lastDay))
+  return date.toISOString().slice(0, 10)
+}
+
+function presetRange(source, key, today) {
   if (!today) return null
+  if (source === 'searchConsole') {
+    const endDate = addDays(today, -1)
+    if (key === '24h') return [endDate, endDate]
+    if (key === '7d') return [addDays(endDate, -6), endDate]
+    if (key === '28d') return [addDays(endDate, -27), endDate]
+    if (key === '3m') return [subtractMonths(endDate, 3), endDate]
+    return null
+  }
   if (key === 'today') return [today, today]
   if (key === '7d') return [addDays(today, -6), today]
   if (key === '28d') return [addDays(today, -27), today]
   if (key === '90d') return [addDays(today, -89), today]
   if (key === 'month') return [`${today.slice(0, 8)}01`, today]
   return null
+}
+
+function selectedPreset(source, startDate, endDate, today, customSelected) {
+  if (customSelected) return 'custom'
+  const presets = source === 'searchConsole' ? SEARCH_CONSOLE_RANGE_PRESETS : ANALYTICS_RANGE_PRESETS
+  return presets.find(({ key }) => {
+    const range = presetRange(source, key, today)
+    return range?.[0] === startDate && range?.[1] === endDate
+  })?.key || 'custom'
+}
+
+function RangePresetButtons({ source, selected, onSelect, disabled, label }) {
+  const presets = source === 'searchConsole' ? SEARCH_CONSOLE_RANGE_PRESETS : ANALYTICS_RANGE_PRESETS
+  return <div className={`tp-range-presets is-${source === 'searchConsole' ? 'sc' : 'ga'}`} role="group" aria-label={label}>
+    {presets.map((preset) => <button key={preset.key} type="button" className={selected === preset.key ? 'is-active' : ''} aria-pressed={selected === preset.key} onClick={() => onSelect(preset.key)} disabled={disabled}>{preset.label}</button>)}
+    <button type="button" className={selected === 'custom' ? 'is-active' : ''} aria-pressed={selected === 'custom'} onClick={() => onSelect('custom')} disabled={disabled}>Custom</button>
+  </div>
 }
 
 function formatShortDate(isoDate) {
@@ -72,7 +135,11 @@ function Icon({ name }) {
     link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
     pulse: <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />,
     users: <><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6" /><path d="M18 14.2c1.8.6 2.7 2.2 3 4.8" /></>,
-    check: <path d="m5 12.5 4.5 4.5L19 7.5" />
+    check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+    chevron: <path d="m6 9 6 6 6-6" />,
+    help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.9" /><path d="M12 17h.01" /></>,
+    calendar: <><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M8 3v4M16 3v4" /></>,
+    rows: <><path d="M4 6h16M4 12h16M4 18h16" /></>
   }
   return <svg className="tp-icon" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>
 }
@@ -176,13 +243,15 @@ function SearchPerformanceChart({ daily, startDate, endDate }) {
 
   return <div className="tp-chart">
     <div className="tp-chart-head">
-      <strong>Clicks and impressions</strong>
-      <small>Search Console · {formatRange(startDate, endDate)}</small>
+      <strong>Day by day</strong>
+      <span className="tp-chart-legend">
+        <span><i className="tp-chart-key is-clicks" />Clicks (left scale)</span>
+        <span><i className="tp-chart-key is-impressions" />Impressions (right scale)</span>
+      </span>
     </div>
+    <div className="tp-chart-scroll"><div className="tp-chart-inner">
     <div className="tp-chart-body">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Search Console clicks and impressions from ${startDate} to ${endDate}`}>
-        <text className="tp-axis-title" x={left} y="12">Clicks</text>
-        <text className="tp-axis-title" x={right} y="12" textAnchor="end">Impressions</text>
         {[0, 1, 2, 3].map((step) => {
           const fraction = 1 - step / 3
           const y = bottom - fraction * (bottom - top)
@@ -201,7 +270,7 @@ function SearchPerformanceChart({ daily, startDate, endDate }) {
           <circle className="tp-chart-clicks-dot is-active" cx={clickPoints[hover].x} cy={clickPoints[hover].y} r="5" />
           <circle className="tp-chart-impressions-dot is-active" cx={impressionPoints[hover].x} cy={impressionPoints[hover].y} r="5" />
         </>}
-        <rect className="tp-chart-hit-area" x={left} y={top} width={right - left} height={bottom - top} fill="transparent" tabIndex="0" aria-label="Explore chart values with the pointer or arrow keys" onPointerMove={moveHover} onPointerLeave={() => setHover(null)} onFocus={() => setHover(0)} onBlur={() => setHover(null)} onKeyDown={handleChartKeyDown} />
+        <rect className="tp-chart-hit-area" x={left} y={top} width={right - left} height={bottom - top} fill="transparent" tabIndex="0" aria-label="Explore chart values with the pointer or arrow keys" onPointerDown={moveHover} onPointerMove={moveHover} onPointerLeave={() => setHover(null)} onFocus={() => setHover(0)} onBlur={() => setHover(null)} onKeyDown={handleChartKeyDown} />
       </svg>
       {active && <div className="tp-chart-tooltip" style={{ left: `${Math.max(12, Math.min(88, clickPoints[hover].x / width * 100))}%`, top: `${Math.max(16, Math.min(88, Math.min(clickPoints[hover].y, impressionPoints[hover].y) / height * 100))}%` }}>
         <strong>{formatShortDate(active.date)}</strong>
@@ -215,58 +284,165 @@ function SearchPerformanceChart({ daily, startDate, endDate }) {
         return <span key={values[index].date} className={hover === index ? 'is-active' : ''}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
       })}
     </div>
+    </div></div>
   </div>
 }
 
-function AnalyticsPanel({ analytics, overview, comparison, searchConsoleDaily, searchConsoleStartDate, searchConsoleEndDate, startDate, endDate, comparisonStartDate, comparisonEndDate, label }) {
-  return <section className="tp-panel tp-panel-ga" aria-label="GA4 traffic">
+function AnalyticsPanel({ analytics, overview, comparison, startDate, endDate, comparisonStartDate, comparisonEndDate, label }) {
+  return <section className="tp-panel tp-panel-ga" aria-label="Website visitors from GA4">
     <header className="tp-panel-head">
-      <div className="tp-source"><span className="tp-source-badge is-ga">GA4</span><strong>Google Analytics</strong></div>
-      <small>{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}{comparison && comparisonStartDate ? ` · vs ${formatRange(comparisonStartDate, comparisonEndDate)}` : ''}</small>
+      <div className="tp-source">
+        <span className="tp-source-badge is-ga">GA4</span>
+        <div><strong>Website visitors</strong><small>People who opened your website · from Google Analytics</small></div>
+      </div>
+      <span className="tp-period-tag">{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</span>
     </header>
     <div className="tp-kpis">
-      <Kpi label="Sessions" value={analytics.sessions} previous={comparison?.sessions} />
-      <Kpi label="Unique visitors" value={analytics.users} previous={comparison?.users} />
-      <Kpi label="Page views" value={analytics.pageViews} previous={comparison?.pageViews} />
-      <Kpi label="New users" value={analytics.newUsers} previous={comparison?.newUsers} />
+      <Kpi label="Visits" hint="Every time someone arrives" value={analytics.sessions} previous={comparison?.sessions} />
+      <Kpi label="Visitors" hint="Different people" value={analytics.users} previous={comparison?.users} />
+      <Kpi label="Page views" hint="Pages opened in total" value={analytics.pageViews} previous={comparison?.pageViews} />
+      <Kpi label="New visitors" hint="First time on your site" value={analytics.newUsers} previous={comparison?.newUsers} />
     </div>
-    {Array.isArray(searchConsoleDaily) && <SearchPerformanceChart daily={searchConsoleDaily} startDate={searchConsoleStartDate} endDate={searchConsoleEndDate} />}
-    {overview && <>
-      <div className="tp-breakdowns">
-        <BreakdownList title="Top channels" rows={overview.channels} totalSessions={analytics.sessions} />
-        <BreakdownList title="Top countries" rows={overview.countries} totalSessions={analytics.sessions} />
-      </div>
-    </>}
+    {comparison && comparisonStartDate && <small className="tp-note">▲ ▼ show the change compared with {formatRange(comparisonStartDate, comparisonEndDate)}.</small>}
+    {overview && <div className="tp-breakdowns">
+      <BreakdownList title="Where visitors come from" rows={overview.channels} totalSessions={analytics.sessions} />
+      <BreakdownList title="Visitors by country" rows={overview.countries} totalSessions={analytics.sessions} />
+    </div>}
   </section>
 }
 
 function SearchConsolePanel({ searchConsole, daily, startDate, endDate, label }) {
-  return <section className="tp-panel tp-panel-sc" aria-label="Search Console performance">
+  return <section className="tp-panel tp-panel-sc" aria-label="Google Search performance from Search Console">
     <header className="tp-panel-head">
-      <div className="tp-source"><span className="tp-source-badge is-sc">GSC</span><strong>Search Console</strong></div>
-      <small>{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</small>
+      <div className="tp-source">
+        <span className="tp-source-badge is-sc">GSC</span>
+        <div><strong>Google Search</strong><small>How your website shows up in Google results · from Search Console</small></div>
+      </div>
+      <span className="tp-period-tag">{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</span>
     </header>
     <div className="tp-kpis">
-      <Kpi label="Clicks" value={searchConsole.clicks} />
-      <Kpi label="Impressions" value={searchConsole.impressions} />
-      <div className="tp-kpi"><span className="tp-kpi-label">Avg. CTR</span><strong>{displayNumber(searchConsole.ctr * 100, 2)}%</strong></div>
-      <div className="tp-kpi"><span className="tp-kpi-label">Avg. position</span><strong>{displayNumber(searchConsole.position, 1)}</strong></div>
+      <Kpi label="Clicks" hint="Visits from Google" value={searchConsole.clicks} />
+      <Kpi label="Impressions" hint="Times shown in Google" value={searchConsole.impressions} />
+      <div className="tp-kpi">
+        <span className="tp-kpi-label">Click rate</span>
+        <strong>{displayNumber(searchConsole.ctr * 100, 2)}%</strong>
+        <div className="tp-kpi-foot"><small>Clicks ÷ impressions</small></div>
+      </div>
+      <div className="tp-kpi">
+        <span className="tp-kpi-label">Average position</span>
+        <strong>{displayNumber(searchConsole.position, 1)}</strong>
+        <div className="tp-kpi-foot"><small>Lower is better</small></div>
+      </div>
     </div>
     {Array.isArray(daily) && <SearchPerformanceChart daily={daily} startDate={startDate} endDate={endDate} />}
   </section>
 }
 
 function StatusPill({ status }) {
-  if (status === 'pending') return <span className="tp-pill is-running"><i />Queued</span>
-  if (status === 'processing') return <span className="tp-pill is-running"><i />Checking</span>
-  if (status === 'failed') return <span className="tp-pill is-error"><i />Failed</span>
+  if (status === 'pending') return <span className="tp-pill is-running"><i />Waiting in queue</span>
+  if (status === 'processing') return <span className="tp-pill is-running"><i />Checking now</span>
+  if (status === 'failed') return <span className="tp-pill is-error"><i />Check failed</span>
   if (status === 'cancelled') return <span className="tp-pill"><i />Cancelled</span>
-  if (status === 'completed') return <span className="tp-pill is-done"><i />Updated</span>
-  return <span className="tp-pill"><i />Not checked</span>
+  if (status === 'completed') return <span className="tp-pill is-done"><i />Report ready</span>
+  return <span className="tp-pill"><i />Not checked yet</span>
 }
 
 function isMapped(website) {
   return Boolean(website.traffic?.analyticsPropertyId || website.traffic?.searchConsoleSiteUrl)
+}
+
+function PeriodPicker({ today, ranges, analyticsPreset, searchConsolePreset, onQuick, onPreset, onField, disabled, labelSuffix = '' }) {
+  const [showDates, setShowDates] = useState(false)
+  const activeQuick = QUICK_PERIODS.find((option) => {
+    const ga = presetRange('analytics', option.ga, today)
+    const sc = presetRange('searchConsole', option.sc, today)
+    return Boolean(ga && sc)
+      && ga[0] === ranges.analyticsStartDate && ga[1] === ranges.analyticsEndDate
+      && sc[0] === ranges.searchConsoleStartDate && sc[1] === ranges.searchConsoleEndDate
+  })?.key
+  const maxDate = today || undefined
+  return <div className="tp-period">
+    <div className="tp-quick" role="group" aria-label={`Report period${labelSuffix}`}>
+      {QUICK_PERIODS.map((option) => <button key={option.key} type="button" className={activeQuick === option.key ? 'is-active' : ''} aria-pressed={activeQuick === option.key} title={option.hint} onClick={() => onQuick(option.key)} disabled={disabled}>{option.label}</button>)}
+      <button type="button" className={!activeQuick ? 'is-active' : ''} aria-pressed={!activeQuick} onClick={() => setShowDates(true)} disabled={disabled}>Custom</button>
+    </div>
+    <button type="button" className="tp-link-btn" aria-expanded={showDates} onClick={() => setShowDates((current) => !current)}>
+      <Icon name="calendar" />{showDates ? 'Hide exact dates' : 'Choose exact dates'}
+    </button>
+    {showDates && <div className="tp-period-detail">
+      <fieldset>
+        <legend><b className="tp-source-badge is-ga">GA4</b>Website visitors</legend>
+        <RangePresetButtons source="analytics" selected={analyticsPreset} onSelect={(key) => onPreset('analytics', key)} disabled={disabled} label={`Visitor date presets${labelSuffix}`} />
+        <label><span>From</span><input type="date" aria-label={`GA4 start date${labelSuffix}`} value={ranges.analyticsStartDate} max={maxDate} onChange={(event) => onField('analyticsStartDate', event.target.value)} disabled={disabled} /></label>
+        <label><span>To</span><input type="date" aria-label={`GA4 end date${labelSuffix}`} value={ranges.analyticsEndDate} min={ranges.analyticsStartDate || undefined} max={maxDate} onChange={(event) => onField('analyticsEndDate', event.target.value)} disabled={disabled} /></label>
+      </fieldset>
+      <fieldset>
+        <legend><b className="tp-source-badge is-sc">GSC</b>Google Search</legend>
+        <RangePresetButtons source="searchConsole" selected={searchConsolePreset} onSelect={(key) => onPreset('searchConsole', key)} disabled={disabled} label={`Google Search date presets${labelSuffix}`} />
+        <label><span>From</span><input type="date" aria-label={`Search Console start date${labelSuffix}`} value={ranges.searchConsoleStartDate} max={maxDate} onChange={(event) => onField('searchConsoleStartDate', event.target.value)} disabled={disabled} /></label>
+        <label><span>To</span><input type="date" aria-label={`Search Console end date${labelSuffix}`} value={ranges.searchConsoleEndDate} min={ranges.searchConsoleStartDate || undefined} max={maxDate} onChange={(event) => onField('searchConsoleEndDate', event.target.value)} disabled={disabled} /></label>
+        <small className="tp-hint">Search Console reports whole days and can be a day or two behind, so “Yesterday” is its newest full day.</small>
+      </fieldset>
+    </div>}
+  </div>
+}
+
+function GettingStarted({ connected, canConnect, googleBusy, onConnect, matchedCount, activeCount, hasReport, onHide }) {
+  const steps = [
+    {
+      key: 'connect',
+      title: 'Connect Google',
+      text: 'Sign in with the Google account that can see your Analytics and Search Console.',
+      done: connected
+    },
+    {
+      key: 'match',
+      title: 'Match each website',
+      text: 'In every website card, choose its Google Analytics property and Search Console site.',
+      done: matchedCount > 0,
+      note: activeCount ? `${matchedCount} of ${activeCount} matched` : ''
+    },
+    {
+      key: 'check',
+      title: 'Get the numbers',
+      text: 'Pick a report period, then check all websites at once or one website at a time.',
+      done: hasReport
+    }
+  ]
+  const currentKey = steps.find((step) => !step.done)?.key
+  return <section className="tp-intro" aria-label="How Traffic Check works">
+    <header className="tp-intro-head">
+      <div>
+        <h3>How Traffic Check works</h3>
+        <p>It gathers visitor numbers and Google Search results for all your websites in one place.</p>
+      </div>
+      <button type="button" className="tp-link-btn" onClick={onHide}>Hide guide</button>
+    </header>
+    <ol className="tp-steps">
+      {steps.map((step, index) => <li key={step.key} className={`${step.done ? 'is-done' : ''}${currentKey === step.key ? ' is-current' : ''}`}>
+        <span className="tp-step-mark" aria-hidden="true">{step.done ? <Icon name="check" /> : index + 1}</span>
+        <div>
+          <strong>{step.title}{step.done && <em>Done</em>}</strong>
+          <p>{step.text}</p>
+          {step.note && <small>{step.note}</small>}
+          {step.key === 'connect' && !connected && <button type="button" className="tp-btn tp-btn-soft" onClick={onConnect} disabled={googleBusy || !canConnect}><Icon name="google" />{googleBusy ? 'Opening Google…' : 'Connect Google'}</button>}
+        </div>
+      </li>)}
+    </ol>
+    <details className="tp-glossary">
+      <summary>What do these words mean?</summary>
+      <dl>
+        <div><dt>Google Analytics (GA4)</dt><dd>Counts the people who visit your website.</dd></div>
+        <div><dt>Search Console (GSC)</dt><dd>Shows how your website appears in Google search results.</dd></div>
+        <div><dt>Visits</dt><dd>Each time someone arrives on your website. One person can visit more than once.</dd></div>
+        <div><dt>Impressions</dt><dd>How many times your website was shown in Google results.</dd></div>
+        <div><dt>Click rate</dt><dd>The share of impressions that turned into a click.</dd></div>
+        <div><dt>Average position</dt><dd>Where you usually rank in Google. 1 is the top, so lower is better.</dd></div>
+        <div><dt>Live visitors</dt><dd>People on the website right now, refreshed about every 10 minutes.</dd></div>
+        <div><dt>Matching a website</dt><dd>Telling Traffic Check which Google property belongs to which website.</dd></div>
+      </dl>
+    </details>
+  </section>
 }
 
 function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onConnect, workerOnline }) {
@@ -278,17 +454,23 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const [discoveryAttempted, setDiscoveryAttempted] = useState(false)
   const [savingWebsiteId, setSavingWebsiteId] = useState('')
   const [deletingWebsiteId, setDeletingWebsiteId] = useState('')
+  const [selectedWebsiteIds, setSelectedWebsiteIds] = useState([])
+  const [bulkDeleting, setBulkDeleting] = useState(false)
   const [starting, setStarting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [pageError, setPageError] = useState('')
   const [websiteSearch, setWebsiteSearch] = useState('')
   const [bulkRunRangeDrafts, setBulkRunRangeDrafts] = useState({})
+  const [bulkCustomRanges, setBulkCustomRanges] = useState({})
   const [reportRangeDrafts, setReportRangeDrafts] = useState({})
+  const [reportCustomRanges, setReportCustomRanges] = useState({})
   const [customReports, setCustomReports] = useState({})
   const [updatingWebsiteId, setUpdatingWebsiteId] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const discoveryRefreshKey = useRef(null)
   const websiteSearchInputRef = useRef(null)
+  const [guideHidden, setGuideHidden] = useState(readGuideHidden)
+  const [openCards, setOpenCards] = useState({})
 
   const loadStatus = useCallback(async () => {
     const status = await request('/traffic/status')
@@ -391,11 +573,13 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   ), 0), [data?.websites])
   const run = data?.run
   const progress = run?.total ? Math.min(100, Math.round((run.completed / run.total) * 100)) : 0
+  const defaultAnalyticsRange = presetRange('analytics', 'today', data?.today)
+  const defaultSearchConsoleRange = presetRange('searchConsole', '24h', data?.today)
   const bulkRunRanges = {
-    analyticsStartDate: bulkRunRangeDrafts.analyticsStartDate ?? data?.today ?? '',
-    analyticsEndDate: bulkRunRangeDrafts.analyticsEndDate ?? data?.today ?? '',
-    searchConsoleStartDate: bulkRunRangeDrafts.searchConsoleStartDate ?? data?.today ?? '',
-    searchConsoleEndDate: bulkRunRangeDrafts.searchConsoleEndDate ?? data?.today ?? ''
+    analyticsStartDate: bulkRunRangeDrafts.analyticsStartDate ?? defaultAnalyticsRange?.[0] ?? '',
+    analyticsEndDate: bulkRunRangeDrafts.analyticsEndDate ?? defaultAnalyticsRange?.[1] ?? '',
+    searchConsoleStartDate: bulkRunRangeDrafts.searchConsoleStartDate ?? defaultSearchConsoleRange?.[0] ?? '',
+    searchConsoleEndDate: bulkRunRangeDrafts.searchConsoleEndDate ?? defaultSearchConsoleRange?.[1] ?? ''
   }
   const validBulkRunRanges = Boolean(data?.today)
     && Boolean(bulkRunRanges.analyticsStartDate && bulkRunRanges.analyticsEndDate && bulkRunRanges.searchConsoleStartDate && bulkRunRanges.searchConsoleEndDate)
@@ -406,17 +590,37 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
 
   function changeBulkRunRange(field, value) {
     setBulkRunRangeDrafts((current) => ({ ...current, [field]: value }))
+    const source = field.startsWith('analytics') ? 'analytics' : 'searchConsole'
+    setBulkCustomRanges((current) => ({ ...current, [source]: true }))
+  }
+
+  function applyBulkPreset(source, presetKey) {
+    if (presetKey === 'custom') {
+      setBulkCustomRanges((current) => ({ ...current, [source]: true }))
+      return
+    }
+    const range = presetRange(source, presetKey, data?.today)
+    if (!range) return
+    const prefix = source === 'analytics' ? 'analytics' : 'searchConsole'
+    setBulkRunRangeDrafts((current) => ({
+      ...current,
+      [`${prefix}StartDate`]: range[0],
+      [`${prefix}EndDate`]: range[1]
+    }))
+    setBulkCustomRanges((current) => ({ ...current, [source]: false }))
   }
 
   function getReportRanges(website) {
     const saved = website.traffic?.reportRanges || {}
     const draft = reportRangeDrafts[website._id] || {}
     const today = data?.today || ''
+    const analyticsDefault = presetRange('analytics', 'today', today) || ['', '']
+    const searchConsoleDefault = presetRange('searchConsole', '24h', today) || ['', '']
     return {
-      analyticsStartDate: draft.analyticsStartDate ?? saved.analyticsStartDate ?? today,
-      analyticsEndDate: draft.analyticsEndDate ?? saved.analyticsEndDate ?? today,
-      searchConsoleStartDate: draft.searchConsoleStartDate ?? saved.searchConsoleStartDate ?? today,
-      searchConsoleEndDate: draft.searchConsoleEndDate ?? saved.searchConsoleEndDate ?? today
+      analyticsStartDate: draft.analyticsStartDate ?? saved.analyticsStartDate ?? analyticsDefault[0],
+      analyticsEndDate: draft.analyticsEndDate ?? saved.analyticsEndDate ?? analyticsDefault[1],
+      searchConsoleStartDate: draft.searchConsoleStartDate ?? saved.searchConsoleStartDate ?? searchConsoleDefault[0],
+      searchConsoleEndDate: draft.searchConsoleEndDate ?? saved.searchConsoleEndDate ?? searchConsoleDefault[1]
     }
   }
 
@@ -425,21 +629,63 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       ...current,
       [websiteId]: { ...current[websiteId], [field]: value }
     }))
+    const source = field.startsWith('analytics') ? 'analytics' : 'searchConsole'
+    setReportCustomRanges((current) => ({
+      ...current,
+      [websiteId]: { ...current[websiteId], [source]: true }
+    }))
   }
 
-  function applyPreset(websiteId, presetKey) {
-    const range = presetRange(presetKey, data?.today)
+  function applyReportPreset(websiteId, source, presetKey) {
+    if (presetKey === 'custom') {
+      setReportCustomRanges((current) => ({
+        ...current,
+        [websiteId]: { ...current[websiteId], [source]: true }
+      }))
+      return
+    }
+    const range = presetRange(source, presetKey, data?.today)
     if (!range) return
+    const prefix = source === 'analytics' ? 'analytics' : 'searchConsole'
     setReportRangeDrafts((current) => ({
       ...current,
       [websiteId]: {
         ...current[websiteId],
-        analyticsStartDate: range[0],
-        analyticsEndDate: range[1],
-        searchConsoleStartDate: range[0],
-        searchConsoleEndDate: range[1]
+        [`${prefix}StartDate`]: range[0],
+        [`${prefix}EndDate`]: range[1]
       }
     }))
+    setReportCustomRanges((current) => ({
+      ...current,
+      [websiteId]: { ...current[websiteId], [source]: false }
+    }))
+  }
+
+  function getBulkRangePreset(source) {
+    const prefix = source === 'analytics' ? 'analytics' : 'searchConsole'
+    return selectedPreset(
+      source,
+      bulkRunRanges[`${prefix}StartDate`],
+      bulkRunRanges[`${prefix}EndDate`],
+      data?.today,
+      bulkCustomRanges[source]
+    )
+  }
+
+  function getReportRangePreset(websiteId, source, ranges) {
+    const prefix = source === 'analytics' ? 'analytics' : 'searchConsole'
+    const customSelected = reportCustomRanges[websiteId]?.[source]
+    return selectedPreset(
+      source,
+      ranges[`${prefix}StartDate`],
+      ranges[`${prefix}EndDate`],
+      data?.today,
+      customSelected
+    )
+  }
+
+  function getBulkRunRanges() {
+    return bulkRunRanges
   }
 
   async function updateWebsiteReport(website, ranges) {
@@ -496,12 +742,48 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
         delete reports[website._id]
         return reports
       })
+      setSelectedWebsiteIds((current) => current.filter((id) => id !== website._id))
       await loadStatus()
       toast.success('Traffic website removed.')
     } catch (error) {
       toast.error(error.message)
     } finally {
       setDeletingWebsiteId('')
+    }
+  }
+
+  async function deleteSelectedWebsites() {
+    const selectedWebsites = websites.filter((website) => (
+      selectedWebsiteIds.includes(website._id)
+      && savingWebsiteId !== website._id
+      && updatingWebsiteId !== website._id
+      && !['pending', 'processing'].includes(website.traffic?.status)
+    ))
+    if (!selectedWebsites.length) return
+    const count = selectedWebsites.length
+    if (!window.confirm(`Permanently remove ${count} selected website${count === 1 ? '' : 's'} from Traffic Check? This will not affect Site Check or Domain & Hosting.`)) return
+
+    setBulkDeleting(true)
+    try {
+      const result = await request('/traffic/sites/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedWebsites.map((website) => website._id) })
+      })
+      const deletedIds = new Set(selectedWebsites.map((website) => website._id))
+      const removeDeleted = (current) => Object.fromEntries(
+        Object.entries(current).filter(([websiteId]) => !deletedIds.has(websiteId))
+      )
+      setSelectedWebsiteIds([])
+      setCustomReports(removeDeleted)
+      setReportRangeDrafts(removeDeleted)
+      setReportCustomRanges(removeDeleted)
+      setOpenCards(removeDeleted)
+      await loadStatus()
+      toast.success(`${result.deleted} website${result.deleted === 1 ? '' : 's'} removed from Traffic Check.`)
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setBulkDeleting(false)
     }
   }
 
@@ -526,16 +808,6 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     }
   }
 
-  function getBulkRunRanges() {
-    const today = data?.today || ''
-    return {
-      analyticsStartDate: bulkRunRangeDrafts.analyticsStartDate ?? today,
-      analyticsEndDate: bulkRunRangeDrafts.analyticsEndDate ?? today,
-      searchConsoleStartDate: bulkRunRangeDrafts.searchConsoleStartDate ?? today,
-      searchConsoleEndDate: bulkRunRangeDrafts.searchConsoleEndDate ?? today
-    }
-  }
-
   async function cancelRun() {
     if (!run?._id) return
     setCancelling(true)
@@ -550,115 +822,222 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     }
   }
 
+  function applyBulkQuick(key) {
+    const option = QUICK_PERIODS.find((item) => item.key === key)
+    if (!option) return
+    applyBulkPreset('analytics', option.ga)
+    applyBulkPreset('searchConsole', option.sc)
+  }
+
+  function applyReportQuick(websiteId, key) {
+    const option = QUICK_PERIODS.find((item) => item.key === key)
+    if (!option) return
+    applyReportPreset(websiteId, 'analytics', option.ga)
+    applyReportPreset(websiteId, 'searchConsole', option.sc)
+  }
+
+  function hideGuide() {
+    writeGuideHidden(true)
+    setGuideHidden(true)
+  }
+
+  function showGuide() {
+    writeGuideHidden(false)
+    setGuideHidden(false)
+  }
+
+  const connected = Boolean(googleStatus?.connected)
+  const websites = data?.websites || []
+  const selectedWebsiteIdSet = new Set(selectedWebsiteIds)
+  const selectableFilteredWebsites = filteredWebsites.filter((website) => (
+    savingWebsiteId !== website._id
+    && updatingWebsiteId !== website._id
+    && !['pending', 'processing'].includes(website.traffic?.status)
+  ))
+  const allFilteredSelected = selectableFilteredWebsites.length > 0
+    && selectableFilteredWebsites.every((website) => selectedWebsiteIdSet.has(website._id))
+  const deletableSelectedCount = websites.filter((website) => (
+    selectedWebsiteIdSet.has(website._id)
+    && savingWebsiteId !== website._id
+    && updatingWebsiteId !== website._id
+    && !['pending', 'processing'].includes(website.traffic?.status)
+  )).length
+  const activeCount = websites.filter((website) => website.active).length
+  const hasAnyReport = websites.some((website) => website.traffic?.analytics || website.traffic?.searchConsole || website.traffic?.customReport)
+  const defaultCardOpen = websites.length <= 3
+  const isCardOpen = (websiteId) => openCards[websiteId] ?? defaultCardOpen
+  const allShownOpen = filteredWebsites.length > 0 && filteredWebsites.every((website) => isCardOpen(website._id))
+  const runBlockedReason = run?.status === 'running' ? ''
+    : !connected ? 'Connect Google to get started.'
+      : mappedCount === 0 ? 'Match at least one website to a Google property first.'
+        : !validBulkRunRanges ? 'Choose valid dates, no later than today.'
+          : ''
+
+  function toggleCard(websiteId) {
+    setOpenCards((current) => ({ ...current, [websiteId]: !(current[websiteId] ?? defaultCardOpen) }))
+  }
+
+  function setShownCards(open) {
+    setOpenCards((current) => {
+      const next = { ...current }
+      filteredWebsites.forEach((website) => { next[website._id] = open })
+      return next
+    })
+  }
+
+  function toggleWebsiteSelection(websiteId) {
+    setSelectedWebsiteIds((current) => current.includes(websiteId)
+      ? current.filter((id) => id !== websiteId)
+      : [...current, websiteId])
+  }
+
+  function toggleFilteredSelection() {
+    const selectableIds = selectableFilteredWebsites.map((website) => website._id)
+    setSelectedWebsiteIds((current) => {
+      if (allFilteredSelected) return current.filter((id) => !selectableIds.includes(id))
+      return [...new Set([...current, ...selectableIds])]
+    })
+  }
+
   const filterOptions = [
-    { key: 'all', label: 'All', count: data?.websites?.length || 0 },
-    { key: 'mapped', label: 'Mapped', count: mappedCount },
-    { key: 'unmapped', label: 'Unmapped', count: unmappedCount },
+    { key: 'all', label: 'All', count: websites.length },
+    { key: 'mapped', label: 'Ready', count: mappedCount },
+    { key: 'unmapped', label: 'Needs setup', count: unmappedCount },
     { key: 'paused', label: 'Paused', count: pausedCount }
   ]
-  const connected = Boolean(googleStatus?.connected)
 
   return <section className="tp" aria-labelledby="traffic-title">
     <header className="tp-hero">
       <div className="tp-hero-glow" aria-hidden="true" />
       <div className="tp-hero-copy">
-        <span className="tp-eyebrow"><i aria-hidden="true" />Google traffic sources</span>
         <h2 id="traffic-title">Traffic Check</h2>
-        <p>Choose separate GA4 and Search Console ranges for Run all checks, or set a custom range and update one website at a time.</p>
+        <p>See how many people visit each of your websites and how they find you on Google, all in one place.</p>
       </div>
-      <div className="tp-hero-actions">
-        <button className="tp-btn tp-btn-ghost" type="button" onClick={onConnect} disabled={googleBusy || (!connected && !googleStatus?.configured)}>
-          <Icon name="google" />{googleBusy ? 'Opening Google…' : connected ? 'Update permissions' : 'Connect Google'}
-        </button>
-        <button className="tp-btn tp-btn-ghost" type="button" onClick={discover} disabled={discovering || !connected}>
-          <span className={discovering ? 'tp-spin' : ''}><Icon name="refresh" /></span>{discovering ? 'Finding…' : 'Refresh properties'}
-        </button>
-        {run?.status === 'running'
-          ? <button className="tp-btn tp-btn-danger" type="button" onClick={cancelRun} disabled={cancelling}><Icon name="stop" />{cancelling ? 'Cancelling…' : 'Cancel run'}</button>
-          : <button className="tp-btn tp-btn-primary" type="button" onClick={startRun} disabled={starting || !connected || mappedCount === 0 || !validBulkRunRanges} aria-busy={starting}>
-            <Icon name="play" />{starting ? 'Queueing…' : `Run all checks${mappedCount ? ` · ${mappedCount}` : ''}`}
-          </button>}
+      <div className="tp-hero-side">
+        <div className="tp-hero-actions">
+          <button className="tp-btn tp-btn-ghost" type="button" onClick={onConnect} disabled={googleBusy || (!connected && !googleStatus?.configured)}>
+            <Icon name="google" />{googleBusy ? 'Opening Google…' : connected ? 'Update permissions' : 'Connect Google'}
+          </button>
+          <button className="tp-btn tp-btn-ghost" type="button" onClick={discover} disabled={discovering || !connected} title="Look for new Google Analytics and Search Console properties">
+            <span className={discovering ? 'tp-spin' : ''}><Icon name="refresh" /></span>{discovering ? 'Searching…' : 'Refresh properties'}
+          </button>
+          {run?.status === 'running'
+            ? <button className="tp-btn tp-btn-danger" type="button" onClick={cancelRun} disabled={cancelling}><Icon name="stop" />{cancelling ? 'Cancelling…' : 'Cancel run'}</button>
+            : <button className="tp-btn tp-btn-primary" type="button" onClick={startRun} disabled={starting || !connected || mappedCount === 0 || !validBulkRunRanges} aria-busy={starting}>
+              <Icon name="play" />{starting ? 'Queueing…' : `Check all websites${mappedCount ? ` (${mappedCount})` : ''}`}
+            </button>}
+        </div>
+        {runBlockedReason && <small className="tp-hero-note">{runBlockedReason}</small>}
       </div>
     </header>
 
-    <section className="tp-run-range-panel" aria-label="Run all date ranges">
-      <div className="tp-run-range-heading">
-        <div><strong>Run all date ranges</strong><small>These ranges apply to every eligible website in the bulk run.</small></div>
-        <span>GA4 and Search Console ranges are independent</span>
-      </div>
-      <div className="tp-run-range-groups">
-        <fieldset>
-          <legend><b className="tp-source-badge is-ga">GA4</b> Analytics</legend>
-          <label>From<input type="date" value={bulkRunRanges.analyticsStartDate} max={data?.today || undefined} onChange={(event) => changeBulkRunRange('analyticsStartDate', event.target.value)} disabled={!data?.today || starting || run?.status === 'running'} /></label>
-          <label>To<input type="date" value={bulkRunRanges.analyticsEndDate} min={bulkRunRanges.analyticsStartDate || undefined} max={data?.today || undefined} onChange={(event) => changeBulkRunRange('analyticsEndDate', event.target.value)} disabled={!data?.today || starting || run?.status === 'running'} /></label>
-        </fieldset>
-        <fieldset>
-          <legend><b className="tp-source-badge is-sc">GSC</b> Search Console</legend>
-          <label>From<input type="date" value={bulkRunRanges.searchConsoleStartDate} max={data?.today || undefined} onChange={(event) => changeBulkRunRange('searchConsoleStartDate', event.target.value)} disabled={!data?.today || starting || run?.status === 'running'} /></label>
-          <label>To<input type="date" value={bulkRunRanges.searchConsoleEndDate} min={bulkRunRanges.searchConsoleStartDate || undefined} max={data?.today || undefined} onChange={(event) => changeBulkRunRange('searchConsoleEndDate', event.target.value)} disabled={!data?.today || starting || run?.status === 'running'} /></label>
-        </fieldset>
-      </div>
-      {!validBulkRunRanges && <small className="tp-run-range-error">Choose valid date ranges through today before running all checks.</small>}
-    </section>
-
     {pageError && <p className="tp-alert is-error" role="alert">{pageError}</p>}
-    {!googleStatus?.configured && googleStatus && <p className="tp-alert is-error">Google OAuth is not configured on the server. Add the existing OAuth client settings before connecting.</p>}
-    {googleStatus?.connectionError && <p className="tp-alert is-error">The saved Google connection needs to be authorized again: {googleStatus.connectionError}</p>}
-    {googleStatus?.configured && !googleStatus.connected && <p className="tp-alert">Connect the Google account that can access your GA4 properties and Search Console sites. If it is already connected, use Update permissions to approve the new read-only access.</p>}
+    {!googleStatus?.configured && googleStatus && <p className="tp-alert is-error">Google sign-in isn’t set up on the server yet. Add the Google OAuth client settings to the server, then come back to connect.</p>}
+    {googleStatus?.connectionError && <p className="tp-alert is-error">Google needs you to sign in again: {googleStatus.connectionError}</p>}
+    {googleStatus?.configured && !googleStatus.connected && <p className="tp-alert">Connect the Google account that can open your Analytics properties and Search Console sites. Already connected? Use “Update permissions” to approve the new read-only access.</p>}
+
+    {!guideHidden && <GettingStarted
+      connected={connected}
+      canConnect={Boolean(googleStatus?.configured)}
+      googleBusy={googleBusy}
+      onConnect={onConnect}
+      matchedCount={mappedCount}
+      activeCount={activeCount}
+      hasReport={hasAnyReport}
+      onHide={hideGuide}
+    />}
 
     <div className="tp-stats">
       <div className="tp-stat">
-        <span>Connection</span>
+        <span>Google account</span>
         <strong className={connected ? 'is-ok' : 'is-off'}><i aria-hidden="true" />{connected ? 'Connected' : 'Not connected'}</strong>
-        <small>{connected ? googleStatus.email : 'Google account required'}</small>
+        <small>{connected ? googleStatus.email : 'Sign in to begin'}</small>
       </div>
       <div className="tp-stat">
         <span>Websites</span>
-        <strong>{numberFormat.format(data?.websites?.length || 0)}</strong>
-        <small>{mappedCount} mapped · {unmappedCount} unmapped</small>
+        <strong>{numberFormat.format(websites.length)}</strong>
+        <small>{mappedCount} ready, {unmappedCount} need setup</small>
       </div>
       <div className="tp-stat">
-        <span>Live visitors</span>
+        <span>Visitors online now</span>
         <strong className="tp-live"><i aria-hidden="true" />{realtimeSummary.count ? numberFormat.format(liveUsersTotal) : '—'}</strong>
-        <small>{realtimeSummary.latestUpdatedAt ? `Updated ${new Date(realtimeSummary.latestUpdatedAt).toLocaleTimeString()}` : 'Waiting for first refresh'}</small>
+        <small>{realtimeSummary.latestUpdatedAt ? `Updated ${new Date(realtimeSummary.latestUpdatedAt).toLocaleTimeString()}` : 'Waiting for the first refresh'}</small>
       </div>
       <div className="tp-stat">
-        <span>Worker</span>
+        <span>Background worker</span>
         <strong className={workerOnline ? 'is-ok' : 'is-off'}><i aria-hidden="true" />{workerOnline ? 'Online' : 'Offline'}</strong>
-        <small>{workerOnline ? 'Realtime refresh every 10 min' : 'Queued reports will wait'}</small>
+        <small>{workerOnline ? 'Live numbers refresh every 10 minutes' : 'Reports will wait until it is back online'}</small>
       </div>
     </div>
 
+    <section className="tp-run-range-panel" aria-label="Report period for Check all websites">
+      <div className="tp-run-range-heading">
+        <div>
+          <strong>Report period</strong>
+          <small>Choose how far back to look. This is used when you press “Check all websites”.</small>
+        </div>
+        <span className="tp-period-summary">
+          <b className="tp-source-badge is-ga">GA4</b>{formatRange(bulkRunRanges.analyticsStartDate, bulkRunRanges.analyticsEndDate) || '—'}
+          <b className="tp-source-badge is-sc">GSC</b>{formatRange(bulkRunRanges.searchConsoleStartDate, bulkRunRanges.searchConsoleEndDate) || '—'}
+        </span>
+      </div>
+      <PeriodPicker
+        today={data?.today}
+        ranges={bulkRunRanges}
+        analyticsPreset={getBulkRangePreset('analytics')}
+        searchConsolePreset={getBulkRangePreset('searchConsole')}
+        onQuick={applyBulkQuick}
+        onPreset={applyBulkPreset}
+        onField={changeBulkRunRange}
+        disabled={!data?.today || starting || run?.status === 'running'}
+      />
+      {!validBulkRunRanges && <small className="tp-run-range-error">Choose valid dates: the start can’t be after the end, and neither can be in the future.</small>}
+    </section>
+
     {run?.status === 'running' && <section className="tp-progress" aria-label="Traffic check progress">
       <div className="tp-progress-top">
-        <strong><span className="tp-spin tp-spin-sm" aria-hidden="true" />Traffic checks running</strong>
-        <span>{run.completed} of {run.total} websites{run.failed ? ` · ${run.failed} failed` : ''} · <b>{progress}%</b></span>
+        <strong><span className="tp-spin tp-spin-sm" aria-hidden="true" />Checking your websites</strong>
+        <span>{run.completed} of {run.total} done{run.failed ? `, ${run.failed} failed` : ''} · <b>{progress}%</b></span>
       </div>
       <div className="tp-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div>
-      <small>GA4: {formatRange(run.analyticsStartDate || run.startDate, run.analyticsEndDate || run.endDate)} · Search Console: {formatRange(run.searchConsoleStartDate || run.startDate, run.searchConsoleEndDate || run.endDate)}</small>
+      <small>Visitors: {formatRange(run.analyticsStartDate || run.startDate, run.analyticsEndDate || run.endDate)} · Google Search: {formatRange(run.searchConsoleStartDate || run.startDate, run.searchConsoleEndDate || run.endDate)}</small>
     </section>}
 
-    <section className="tp-list" aria-label="Google property mappings">
+    <section className="tp-list" aria-label="Websites">
       <div className="tp-toolbar">
         <div className="tp-filters" role="group" aria-label="Filter websites">
           {filterOptions.map((option) => <button key={option.key} type="button" className={statusFilter === option.key ? 'is-active' : ''} aria-pressed={statusFilter === option.key} onClick={() => setStatusFilter(option.key)}>
             {option.label}<em>{option.count}</em>
           </button>)}
         </div>
-        <div className="tp-search">
-          <Icon name="search" />
-          <input ref={websiteSearchInputRef} type="search" value={websiteSearch} onChange={(event) => setWebsiteSearch(event.target.value)} placeholder="Search websites…" aria-label="Search Traffic Check websites" />
-          {websiteSearch && <button type="button" aria-label="Clear website search" onClick={() => { setWebsiteSearch(''); websiteSearchInputRef.current?.focus() }}>×</button>}
+        <div className="tp-bulk-actions">
+          {selectableFilteredWebsites.length > 0 && <button type="button" className="tp-btn tp-btn-outline" onClick={toggleFilteredSelection} disabled={bulkDeleting || Boolean(deletingWebsiteId)}>
+            {allFilteredSelected ? 'Clear visible selection' : 'Select visible'}
+          </button>}
+          {selectedWebsiteIds.length > 0 && <button type="button" className="tp-btn tp-btn-danger" onClick={deleteSelectedWebsites} disabled={bulkDeleting || Boolean(deletingWebsiteId) || deletableSelectedCount === 0}>
+            {bulkDeleting ? <><span className="tp-spin tp-spin-sm" />Removing…</> : <><Icon name="trash" />Delete selected ({deletableSelectedCount})</>}
+          </button>}
+        </div>
+        <div className="tp-toolbar-end">
+          <div className="tp-search">
+            <Icon name="search" />
+            <input ref={websiteSearchInputRef} type="search" value={websiteSearch} onChange={(event) => setWebsiteSearch(event.target.value)} placeholder="Search websites…" aria-label="Search Traffic Check websites" />
+            {websiteSearch && <button type="button" aria-label="Clear website search" onClick={() => { setWebsiteSearch(''); websiteSearchInputRef.current?.focus() }}>×</button>}
+          </div>
+          {filteredWebsites.length > 1 && <button type="button" className="tp-btn tp-btn-outline" onClick={() => setShownCards(!allShownOpen)}>
+            <Icon name="rows" />{allShownOpen ? 'Collapse all' : 'Expand all'}
+          </button>}
+          {guideHidden && <button type="button" className="tp-btn tp-btn-outline" onClick={showGuide}><Icon name="help" />Show guide</button>}
         </div>
       </div>
 
-      {sourceErrors.analytics && <p className="tp-alert is-error"><strong>GA4 discovery:</strong> {sourceErrors.analytics}</p>}
-      {sourceErrors.searchConsole && <p className="tp-alert is-error"><strong>Search Console discovery:</strong> {sourceErrors.searchConsole}</p>}
+      {sourceErrors.analytics && <p className="tp-alert is-error"><strong>Google Analytics couldn’t load your properties:</strong> {sourceErrors.analytics}</p>}
+      {sourceErrors.searchConsole && <p className="tp-alert is-error"><strong>Search Console couldn’t load your sites:</strong> {sourceErrors.searchConsole}</p>}
 
       {loading
         ? <div className="tp-skeletons" aria-busy="true">{[0, 1, 2].map((item) => <div key={item} className="tp-skeleton" />)}</div>
-        : !data?.websites?.length
-          ? <div className="tp-empty"><Icon name="globe" /><strong>No Traffic Check websites yet</strong><p>Use Add / Import and choose the Traffic Check destination.</p></div>
+        : !websites.length
+          ? <div className="tp-empty"><Icon name="globe" /><strong>No websites in Traffic Check yet</strong><p>Open “Add / Import”, choose the Traffic Check destination, and add your first website.</p></div>
           : !filteredWebsites.length
             ? <div className="tp-empty"><Icon name="search" /><strong>No websites found</strong><p>{websiteSearch.trim() ? `Nothing matches “${websiteSearch.trim()}”.` : 'No websites in this filter.'}</p></div>
             : <div className="tp-cards">{filteredWebsites.map((website) => {
@@ -672,6 +1051,8 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                 && isValidRange(ranges.searchConsoleStartDate, ranges.searchConsoleEndDate)
               const reportBusy = updatingWebsiteId === website._id
               const mapped = isMapped(website)
+              const open = isCardOpen(website._id)
+              const bodyId = `tp-body-${website._id}`
               const hostname = (() => { try { return new URL(website.url).hostname.replace(/^www\./, '') } catch { return website.url } })()
               const report = customReport || {
                 analytics: traffic.analytics,
@@ -687,88 +1068,107 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
               const reportLabel = customReport ? 'Custom report' : 'Last check'
               const hasResults = Boolean(report.analytics || report.searchConsole)
               const errors = [
-                report.analyticsError && `GA4: ${report.analyticsError}`,
-                report.analyticsOverviewError && `GA4 traffic overview: ${report.analyticsOverviewError}`,
-                report.analyticsComparisonError && `GA4 previous-period comparison: ${report.analyticsComparisonError}`,
+                report.analyticsError && `Google Analytics: ${report.analyticsError}`,
+                report.analyticsOverviewError && `Visitor breakdown: ${report.analyticsOverviewError}`,
+                report.analyticsComparisonError && `Previous-period comparison: ${report.analyticsComparisonError}`,
                 report.searchConsoleError && `Search Console: ${report.searchConsoleError}`,
                 report.searchConsoleOverviewError && `Search Console chart: ${report.searchConsoleOverviewError}`,
-                traffic.realtimeError && `Realtime update: ${traffic.realtimeError}`
+                traffic.realtimeError && `Live visitors: ${traffic.realtimeError}`
               ].filter(Boolean)
               return <article key={website._id} className={`tp-card${!website.active ? ' is-paused' : ''}${busy ? ' is-busy' : ''}`}>
                 <header className="tp-card-head">
-                  <span className="tp-avatar" aria-hidden="true">{(website.name || hostname).trim().charAt(0).toUpperCase()}</span>
-                  <div className="tp-card-title">
-                    <h3>{website.name}</h3>
-                    <a href={website.url} target="_blank" rel="noreferrer"><Icon name="link" />{hostname}</a>
+                  <div className="tp-card-id">
+                    <span className="tp-avatar" aria-hidden="true">{(website.name || hostname).trim().charAt(0).toUpperCase()}</span>
+                    <div className="tp-card-title">
+                      <h3>{website.name}</h3>
+                      <a href={website.url} target="_blank" rel="noreferrer"><Icon name="link" />{hostname}</a>
+                      {!open && hasResults && <div className="tp-glance" aria-label="Last report at a glance">
+                        {report.analytics && <span><b>{compactFormat.format(report.analytics.sessions || 0)}</b> visits</span>}
+                        {report.analytics && <span><b>{compactFormat.format(report.analytics.users || 0)}</b> visitors</span>}
+                        {report.searchConsole && <span><b>{compactFormat.format(report.searchConsole.clicks || 0)}</b> Google clicks</span>}
+                      </div>}
+                    </div>
                   </div>
                   <div className="tp-card-badges">
-                    {!website.active && <span className="tp-pill"><i />Paused</span>}
-                    {activeUsers != null && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} live</span>}
+                    <label className={`tp-select-site${selectedWebsiteIdSet.has(website._id) ? ' is-selected' : ''}`} title={busy ? 'This website cannot be selected while it is being checked or updated.' : `Select ${website.name} for bulk removal`}>
+                      <input
+                        type="checkbox"
+                        checked={selectedWebsiteIdSet.has(website._id)}
+                        onChange={() => toggleWebsiteSelection(website._id)}
+                        disabled={busy || bulkDeleting || Boolean(deletingWebsiteId)}
+                        aria-label={`Select ${website.name} for bulk removal`}
+                      />
+                      <span>Select</span>
+                    </label>
+                    {!website.active && <span className="tp-pill" title="Paused websites are skipped when you check all."><i />Paused</span>}
+                    {website.active && !mapped && <span className="tp-pill is-warn"><i />Setup needed</span>}
+                    {activeUsers != null && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} online now</span>}
                     <StatusPill status={traffic.status} />
-                    <button className="tp-icon-btn is-danger" type="button" title="Remove from Traffic Check" aria-label={`Remove ${website.name} from Traffic Check`} onClick={() => deleteWebsite(website)} disabled={busy || Boolean(deletingWebsiteId)}>
+                    <button className="tp-icon-btn is-danger" type="button" title="Remove from Traffic Check" aria-label={`Remove ${website.name} from Traffic Check`} onClick={() => deleteWebsite(website)} disabled={busy || bulkDeleting || Boolean(deletingWebsiteId)}>
                       {deletingWebsiteId === website._id ? <span className="tp-spin tp-spin-sm" /> : <Icon name="trash" />}
+                    </button>
+                    <button className={`tp-icon-btn tp-toggle${open ? ' is-open' : ''}`} type="button" title={open ? 'Hide details' : 'Show details'} aria-label={`${open ? 'Hide' : 'Show'} details for ${website.name}`} aria-expanded={open} aria-controls={bodyId} onClick={() => toggleCard(website._id)}>
+                      <Icon name="chevron" />
                     </button>
                   </div>
                 </header>
 
-                <div className="tp-card-body">
+                {open && <div className="tp-card-body" id={bodyId}>
                   <aside className="tp-controls">
                     <div className="tp-field-group">
-                      <h4>Property mapping</h4>
+                      <h4>1. Match to Google</h4>
+                      <p className="tp-field-help">Tell Traffic Check which Google property belongs to this website.</p>
                       <label className="tp-field">
                         <span><b className="tp-source-badge is-ga">GA4</b>Analytics property</span>
                         <select aria-label={`GA4 property for ${website.name}`} value={traffic.analyticsPropertyId || ''} onChange={(event) => saveMapping(website, 'analyticsPropertyId', event.target.value)} disabled={busy || !connected}>
-                          <option value="">Not mapped</option>
-                          {traffic.analyticsPropertyId && !properties.analytics.some((property) => property.propertyId === traffic.analyticsPropertyId) && <option value={traffic.analyticsPropertyId}>{traffic.analyticsPropertyId} · saved mapping</option>}
+                          <option value="">Not matched</option>
+                          {traffic.analyticsPropertyId && !properties.analytics.some((property) => property.propertyId === traffic.analyticsPropertyId) && <option value={traffic.analyticsPropertyId}>{traffic.analyticsPropertyId} · saved match</option>}
                           {properties.analytics.map((property) => <option key={property.propertyId} value={property.propertyId}>{property.displayName} · {property.propertyId}</option>)}
                         </select>
                       </label>
                       <label className="tp-field">
-                        <span><b className="tp-source-badge is-sc">GSC</b>Search Console property</span>
+                        <span><b className="tp-source-badge is-sc">GSC</b>Search Console site</span>
                         <select aria-label={`Search Console property for ${website.name}`} value={traffic.searchConsoleSiteUrl || ''} onChange={(event) => saveMapping(website, 'searchConsoleSiteUrl', event.target.value)} disabled={busy || !connected}>
-                          <option value="">Not mapped</option>
-                          {traffic.searchConsoleSiteUrl && !properties.searchConsole.some((site) => site.siteUrl === traffic.searchConsoleSiteUrl) && <option value={traffic.searchConsoleSiteUrl}>{traffic.searchConsoleSiteUrl} · saved mapping</option>}
+                          <option value="">Not matched</option>
+                          {traffic.searchConsoleSiteUrl && !properties.searchConsole.some((site) => site.siteUrl === traffic.searchConsoleSiteUrl) && <option value={traffic.searchConsoleSiteUrl}>{traffic.searchConsoleSiteUrl} · saved match</option>}
                           {properties.searchConsole.map((site) => <option key={site.siteUrl} value={site.siteUrl}>{site.siteUrl}</option>)}
                         </select>
                       </label>
+                      {!connected && <small className="tp-hint is-warn">Connect Google to pick a property.</small>}
                     </div>
 
                     <div className="tp-field-group">
-                      <h4>Date range</h4>
-                      <div className="tp-presets" role="group" aria-label={`Quick ranges for ${website.name}`}>
-                        {RANGE_PRESETS.map((preset) => <button key={preset.key} type="button" onClick={() => applyPreset(website._id, preset.key)} disabled={!connected || reportBusy}>{preset.label}</button>)}
-                      </div>
-                      <div className="tp-range">
-                        <span className="tp-range-title"><b className="tp-source-badge is-ga">GA4</b></span>
-                        <label><span>From</span><input type="date" aria-label={`GA4 start date for ${website.name}`} value={ranges.analyticsStartDate} max={data?.today || undefined} onChange={(event) => changeReportRange(website._id, 'analyticsStartDate', event.target.value)} disabled={!connected || reportBusy} /></label>
-                        <label><span>To</span><input type="date" aria-label={`GA4 end date for ${website.name}`} value={ranges.analyticsEndDate} min={ranges.analyticsStartDate || undefined} max={data?.today || undefined} onChange={(event) => changeReportRange(website._id, 'analyticsEndDate', event.target.value)} disabled={!connected || reportBusy} /></label>
-                      </div>
-                      <div className="tp-range">
-                        <span className="tp-range-title"><b className="tp-source-badge is-sc">GSC</b></span>
-                        <label><span>From</span><input type="date" aria-label={`Search Console start date for ${website.name}`} value={ranges.searchConsoleStartDate} max={data?.today || undefined} onChange={(event) => changeReportRange(website._id, 'searchConsoleStartDate', event.target.value)} disabled={!connected || reportBusy} /></label>
-                        <label><span>To</span><input type="date" aria-label={`Search Console end date for ${website.name}`} value={ranges.searchConsoleEndDate} min={ranges.searchConsoleStartDate || undefined} max={data?.today || undefined} onChange={(event) => changeReportRange(website._id, 'searchConsoleEndDate', event.target.value)} disabled={!connected || reportBusy} /></label>
-                      </div>
+                      <h4>2. Get a report</h4>
+                      <p className="tp-field-help">Choose a period for this website only.</p>
+                      <PeriodPicker
+                        today={data?.today}
+                        ranges={ranges}
+                        analyticsPreset={getReportRangePreset(website._id, 'analytics', ranges)}
+                        searchConsolePreset={getReportRangePreset(website._id, 'searchConsole', ranges)}
+                        onQuick={(key) => applyReportQuick(website._id, key)}
+                        onPreset={(source, key) => applyReportPreset(website._id, source, key)}
+                        onField={(field, value) => changeReportRange(website._id, field, value)}
+                        disabled={!connected || reportBusy}
+                        labelSuffix={` for ${website.name}`}
+                      />
                       <button className="tp-btn tp-btn-primary tp-btn-block" type="button" onClick={() => updateWebsiteReport(website, ranges)} disabled={!connected || !validReportRanges || !mapped || reportBusy || Boolean(updatingWebsiteId) || busy}>
-                        {reportBusy ? <><span className="tp-spin tp-spin-sm" />Updating…</> : <><Icon name="pulse" />Update this website</>}
+                        {reportBusy ? <><span className="tp-spin tp-spin-sm" />Getting report…</> : <><Icon name="pulse" />Get this website’s report</>}
                       </button>
-                      {!validReportRanges && <small className="tp-hint is-warn">Choose valid date ranges through today.</small>}
-                      {!mapped && <small className="tp-hint">Map at least one property to run a report.</small>}
+                      {!validReportRanges && <small className="tp-hint is-warn">Choose valid dates, no later than today.</small>}
+                      {!mapped && <small className="tp-hint">Match at least one property above to get a report.</small>}
                     </div>
                   </aside>
 
                   <div className="tp-results">
                     {!hasResults && !errors.length && <div className="tp-results-empty">
                       <Icon name="pulse" />
-                      <strong>No report yet</strong>
-                      <p>{mapped ? 'Choose a date range and press “Update this website”.' : 'Map a GA4 or Search Console property to get started.'}</p>
+                      <strong>{mapped ? 'No report yet' : 'Match this website first'}</strong>
+                      <p>{mapped ? 'Choose a period in “Get a report”, then press “Get this website’s report”.' : 'Pick its Analytics property or Search Console site under “Match to Google”. Then you can get a report.'}</p>
                     </div>}
                     {report.analytics && <AnalyticsPanel
                       analytics={report.analytics}
                       overview={report.analyticsOverview}
                       comparison={report.analyticsComparison}
-                      searchConsoleDaily={report.searchConsoleDaily}
-                      searchConsoleStartDate={report.searchConsoleStartDate}
-                      searchConsoleEndDate={report.searchConsoleEndDate}
                       startDate={report.analyticsStartDate}
                       endDate={report.analyticsEndDate}
                       comparisonStartDate={report.analyticsComparisonStartDate}
@@ -777,14 +1177,14 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                     />}
                     {report.searchConsole && <SearchConsolePanel
                       searchConsole={report.searchConsole}
-                      daily={report.analytics ? null : report.searchConsoleDaily}
+                      daily={report.searchConsoleDaily}
                       startDate={report.searchConsoleStartDate}
                       endDate={report.searchConsoleEndDate}
                       label={reportLabel}
                     />}
                     {errors.length > 0 && <ul className="tp-errors">{errors.map((message) => <li key={message}>{message}</li>)}</ul>}
                   </div>
-                </div>
+                </div>}
               </article>
             })}</div>}
     </section>
