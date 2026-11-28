@@ -1047,6 +1047,8 @@ function App() {
   const [query, setQuery] = useState('')
   const searchInputRef = useRef(null)
   const [form, setForm] = useState({ name: '', url: '' })
+  const [websiteDestination, setWebsiteDestination] = useState('site')
+  const [trafficListRefreshKey, setTrafficListRefreshKey] = useState(0)
   const [addingWebsite, setAddingWebsite] = useState(false)
   const [bulk, setBulk] = useState('')
   const [importingUrls, setImportingUrls] = useState(false)
@@ -1485,10 +1487,11 @@ function App() {
     setForm({ name: '', url: '' })
     setAddingWebsite(true)
     try {
-      await request('/websites', { method: 'POST', body: JSON.stringify(submittedForm) })
+      await request(websiteDestination === 'traffic' ? '/traffic/sites' : '/websites', { method: 'POST', body: JSON.stringify(submittedForm) })
       setToolsOpen(false)
       notifySuccess('Website added.')
-      await loadDashboard()
+      if (websiteDestination === 'traffic') setTrafficListRefreshKey((key) => key + 1)
+      else await loadDashboard()
     } catch (error) { notifyError(error.message) } finally { setAddingWebsite(false) }
   }
 
@@ -1926,13 +1929,18 @@ function App() {
     setBulk('')
     setImportingUrls(true)
     try {
-      const preview = await request('/import/preview', { method: 'POST', body: JSON.stringify({ urls: submittedUrls }) })
+      const preview = await request('/import/preview', { method: 'POST', body: JSON.stringify({ urls: submittedUrls, scope: websiteDestination }) })
       const rows = preview.rows.filter((row) => row.valid)
       if (!rows.length) throw new Error('No new valid URLs found.')
-      await request('/import/commit', { method: 'POST', body: JSON.stringify({ rows }) })
+      await request('/import/commit', { method: 'POST', body: JSON.stringify({ rows, scope: websiteDestination }) })
       setToolsOpen(false)
-      const refreshed = await loadDashboard()
-      if (refreshed) notifySuccess(`${rows.length} websites imported.`)
+      if (websiteDestination === 'traffic') {
+        setTrafficListRefreshKey((key) => key + 1)
+        notifySuccess(`${rows.length} traffic websites imported.`)
+      } else {
+        const refreshed = await loadDashboard()
+        if (refreshed) notifySuccess(`${rows.length} websites imported.`)
+      }
     } catch (error) { notifyError(error.message) } finally { setImportingUrls(false) }
   }
 
@@ -1942,14 +1950,19 @@ function App() {
     setSheetUrl('')
     setSheetImportStatus('fetching')
     try {
-      const preview = await request('/import/google-sheet/preview', { method: 'POST', body: JSON.stringify({ url: submittedSheetUrl }) })
+      const preview = await request('/import/google-sheet/preview', { method: 'POST', body: JSON.stringify({ url: submittedSheetUrl, scope: websiteDestination }) })
       const rows = preview.rows.filter((row) => row.valid)
       if (!rows.length) throw new Error(`No valid website URLs found in Google Sheets tab "${preview.tab}" (${preview.sourceCount} rows read). Add a URL column or check the selected tab.`)
       setSheetImportStatus('saving')
-      const result = await request('/import/google-sheet/commit', { method: 'POST', body: JSON.stringify({ rows }) })
+      const result = await request('/import/google-sheet/commit', { method: 'POST', body: JSON.stringify({ rows, scope: websiteDestination }) })
       setToolsOpen(false)
-      const refreshed = await loadDashboard()
-      if (refreshed) notifySuccess(`Read ${preview.sourceCount} rows from tab "${preview.tab}". Added ${result.added} new websites and synced ${result.updated} existing websites.`)
+      if (websiteDestination === 'traffic') {
+        setTrafficListRefreshKey((key) => key + 1)
+        notifySuccess(`Read ${preview.sourceCount} rows from tab "${preview.tab}". Added ${result.added} traffic websites and updated ${result.updated} existing traffic websites.`)
+      } else {
+        const refreshed = await loadDashboard()
+        if (refreshed) notifySuccess(`Read ${preview.sourceCount} rows from tab "${preview.tab}". Added ${result.added} new websites and synced ${result.updated} existing websites.`)
+      }
     } catch (error) { notifyError(error.message) } finally { setSheetImportStatus('') }
   }
 
@@ -2155,6 +2168,7 @@ function App() {
     </>}
     {activeTab === 'traffic-check' ? <TrafficCheckPage
       request={request}
+      refreshKey={trafficListRefreshKey}
       googleStatus={googleSheetStatus}
       googleBusy={googleSheetBusy}
       onConnect={connectGoogleAccount}
@@ -2393,6 +2407,10 @@ function App() {
           <h2 id="tools-modal-title">Add / import sites</h2>
           <button className="tools-modal-close" type="button" ref={toolsCloseButtonRef} aria-label="Close add and import sites" onClick={() => setToolsOpen(false)}>×</button>
         </div>
+        <nav className="website-destination-tabs" aria-label="Website destination">
+          <button type="button" className={websiteDestination === 'site' ? 'active' : ''} aria-pressed={websiteDestination === 'site'} onClick={() => setWebsiteDestination('site')}>Site Check + Domain/Hosting</button>
+          <button type="button" className={websiteDestination === 'traffic' ? 'active' : ''} aria-pressed={websiteDestination === 'traffic'} onClick={() => setWebsiteDestination('traffic')}>Traffic Check</button>
+        </nav>
         <section className="tool-panel results-sheet-panel">
           <div className="results-sheet-header">
             <span className="results-sheet-icon" aria-hidden="true">
@@ -2447,12 +2465,15 @@ function App() {
                 {googleSheetStatus.spreadsheetUrl && <button className="google-sheet-stop" type="button" onClick={stopGoogleSheetSync} disabled={googleSheetBusy} aria-busy={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}{googleSheetBusy ? 'Please wait...' : 'Stop syncing'}</button>}
               </>}
         </section>
-        <section className="tool-panel"><h2>Add a website</h2><form onSubmit={addWebsite} aria-busy={addingWebsite}><input placeholder="Display name (optional)" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} disabled={addingWebsite} /><input required placeholder="https://example.com" value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} disabled={addingWebsite} /><button className="secondary" type="submit" disabled={addingWebsite} aria-busy={addingWebsite}>{addingWebsite && <span className="button-spinner" aria-hidden="true" />}{addingWebsite ? 'Adding website...' : 'Add website'}</button></form></section>
-        <section className="tool-panel"><h2>Paste a list of URLs</h2><form onSubmit={importUrls} aria-busy={importingUrls}><textarea rows="5" placeholder={'One URL per line\nName | https://example.com'} value={bulk} onChange={(event) => setBulk(event.target.value)} disabled={importingUrls} /><button className="secondary" type="submit" disabled={importingUrls} aria-busy={importingUrls}>{importingUrls && <span className="button-spinner" aria-hidden="true" />}{importingUrls ? 'Importing websites...' : 'Import valid URLs'}</button></form></section>
-        <section className="tool-panel"><h2>Import from Google Sheets</h2><form onSubmit={importSheet} aria-busy={Boolean(sheetImportStatus)}><input required type="url" placeholder="Paste Google Sheet URL" value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} disabled={Boolean(sheetImportStatus)} /><small className="muted">Set sharing to Anyone with the link, Viewer. Add a gid to choose a tab. Without a gid, the “All site(s)” tab is preferred; otherwise the first tab is used.</small><button className="secondary" type="submit" disabled={Boolean(sheetImportStatus)} aria-busy={Boolean(sheetImportStatus)}>{sheetImportStatus && <span className="button-spinner" aria-hidden="true" />}{sheetImportStatus === 'fetching' ? 'Reading Google Sheet...' : sheetImportStatus === 'saving' ? 'Adding websites...' : 'Import from Google Sheet'}</button></form></section>
+        <section className="tool-panel"><h2>Add a {websiteDestination === 'traffic' ? 'Traffic Check' : 'Site Check + Domain/Hosting'} website</h2><form onSubmit={addWebsite} aria-busy={addingWebsite}><input placeholder="Display name (optional)" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} disabled={addingWebsite} /><input required placeholder="https://example.com" value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} disabled={addingWebsite} /><button className="secondary" type="submit" disabled={addingWebsite} aria-busy={addingWebsite}>{addingWebsite && <span className="button-spinner" aria-hidden="true" />}{addingWebsite ? 'Adding website...' : 'Add website'}</button></form></section>
+        <section className="tool-panel"><h2>Import valid URLs</h2><form onSubmit={importUrls} aria-busy={importingUrls}><textarea rows="5" placeholder={'One URL per line\nName | https://example.com'} value={bulk} onChange={(event) => setBulk(event.target.value)} disabled={importingUrls} /><button className="secondary" type="submit" disabled={importingUrls} aria-busy={importingUrls}>{importingUrls && <span className="button-spinner" aria-hidden="true" />}{importingUrls ? 'Importing websites...' : 'Import valid URLs'}</button></form></section>
+        <section className="tool-panel"><h2>Import websites from Google Sheets</h2><form onSubmit={importSheet} aria-busy={Boolean(sheetImportStatus)}><input required type="url" placeholder="Paste Google Sheet URL" value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} disabled={Boolean(sheetImportStatus)} /><small className="muted">Set sharing to Anyone with the link, Viewer. Add a gid to choose a tab. Without a gid, the “All site(s)” tab is preferred; otherwise the first tab is used.</small><button className="secondary" type="submit" disabled={Boolean(sheetImportStatus)} aria-busy={Boolean(sheetImportStatus)}>{sheetImportStatus && <span className="button-spinner" aria-hidden="true" />}{sheetImportStatus === 'fetching' ? 'Reading Google Sheet...' : sheetImportStatus === 'saving' ? 'Adding websites...' : 'Import from Google Sheet'}</button></form></section>
       </aside>
     </div>
-    <button className="tools-fab" type="button" aria-label={toolsOpen ? 'Close add and import sites' : 'Open add and import sites'} aria-haspopup="dialog" aria-expanded={toolsOpen} aria-controls="site-tools" onClick={() => setToolsOpen((open) => !open)}>
+    <button className="tools-fab" type="button" aria-label={toolsOpen ? 'Close add and import sites' : 'Open add and import sites'} aria-haspopup="dialog" aria-expanded={toolsOpen} aria-controls="site-tools" onClick={() => {
+      if (!toolsOpen) setWebsiteDestination(activeTab === 'traffic-check' ? 'traffic' : 'site')
+      setToolsOpen((open) => !open)
+    }}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10 18.5h4" /></svg>
     </button>
     <ConfirmationDialog
