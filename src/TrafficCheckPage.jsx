@@ -10,6 +10,14 @@ function displayNumber(value, digits = 0) {
   return Number(value).toLocaleString(undefined, { maximumFractionDigits: digits })
 }
 
+function formatDurationSeconds(value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—'
+  const totalSeconds = Math.max(0, Math.round(Number(value)))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`
+}
+
 function addDays(isoDate, days) {
   const date = new Date(`${isoDate}T00:00:00.000Z`)
   date.setUTCDate(date.getUTCDate() + days)
@@ -18,14 +26,19 @@ function addDays(isoDate, days) {
 
 const ANALYTICS_RANGE_PRESETS = [
   { key: 'today', label: 'Today' },
-  { key: '7d', label: '7 days' },
-  { key: '28d', label: '28 days' },
-  { key: '90d', label: '90 days' },
-  { key: 'month', label: 'This month' }
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'week', label: 'This week' },
+  { key: '7d', label: 'Last 7 days' },
+  { key: 'lastWeek', label: 'Last week' },
+  { key: '28d', label: 'Last 28 days' },
+  { key: '30d', label: 'Last 30 days' },
+  { key: '90d', label: 'Last 90 days' },
+  { key: 'month', label: 'This month' },
+  { key: 'lastMonth', label: 'Last month' }
 ]
 
 const SEARCH_CONSOLE_RANGE_PRESETS = [
-  { key: '24h', label: 'Yesterday' },
+  { key: '24h', label: 'Latest day' },
   { key: '7d', label: '7 days' },
   { key: '28d', label: '28 days' },
   { key: '3m', label: '3 months' }
@@ -33,10 +46,10 @@ const SEARCH_CONSOLE_RANGE_PRESETS = [
 
 // One simple choice that sets both sources at once.
 const QUICK_PERIODS = [
-  { key: 'latest', label: 'Latest', ga: 'today', sc: '24h', hint: 'Visitors: today. Google Search: yesterday (the newest full day).' },
-  { key: '7d', label: 'Last 7 days', ga: '7d', sc: '7d', hint: 'The past 7 days for both.' },
-  { key: '28d', label: 'Last 28 days', ga: '28d', sc: '28d', hint: 'The past 28 days for both.' },
-  { key: '3m', label: 'Last 3 months', ga: '90d', sc: '3m', hint: 'Visitors: past 90 days. Google Search: past 3 months.' }
+  { key: 'latest', label: 'Latest', ga: 'today', sc: '24h', hint: 'GA4: today. Search Console: latest day, ending 3 days ago to allow for reporting delay.' },
+  { key: '7d', label: 'Last 7 days', ga: '7d', sc: '7d', hint: 'GA4 shows the last 7 complete days. Search Console ends 3 days ago.' },
+  { key: '28d', label: 'Last 28 days', ga: '28d', sc: '28d', hint: 'GA4 shows the last 28 complete days. Search Console ends 3 days ago.' },
+  { key: '3m', label: 'Last 3 months', ga: '90d', sc: '3m', hint: 'GA4 and Search Console use their latest available date ranges.' }
 ]
 
 const GUIDE_KEY = 'webMonitor.trafficGuideHidden'
@@ -65,18 +78,29 @@ function subtractMonths(isoDate, months) {
 function presetRange(source, key, today) {
   if (!today) return null
   if (source === 'searchConsole') {
-    const endDate = addDays(today, -1)
+    const endDate = addDays(today, -3)
     if (key === '24h') return [endDate, endDate]
     if (key === '7d') return [addDays(endDate, -6), endDate]
     if (key === '28d') return [addDays(endDate, -27), endDate]
     if (key === '3m') return [subtractMonths(endDate, 3), endDate]
     return null
   }
+  const yesterday = addDays(today, -1)
+  const weekday = new Date(`${today}T00:00:00.000Z`).getUTCDay()
+  const weekStart = addDays(today, -weekday)
+  const lastWeekEnd = addDays(weekStart, -1)
+  const currentMonthStart = `${today.slice(0, 8)}01`
+  const lastMonthEnd = addDays(currentMonthStart, -1)
   if (key === 'today') return [today, today]
-  if (key === '7d') return [addDays(today, -6), today]
-  if (key === '28d') return [addDays(today, -27), today]
-  if (key === '90d') return [addDays(today, -89), today]
-  if (key === 'month') return [`${today.slice(0, 8)}01`, today]
+  if (key === 'yesterday') return [yesterday, yesterday]
+  if (key === 'week') return [weekStart, today]
+  if (key === '7d') return [addDays(yesterday, -6), yesterday]
+  if (key === 'lastWeek') return [addDays(lastWeekEnd, -6), lastWeekEnd]
+  if (key === '28d') return [addDays(yesterday, -27), yesterday]
+  if (key === '30d') return [addDays(yesterday, -29), yesterday]
+  if (key === '90d') return [addDays(yesterday, -89), yesterday]
+  if (key === 'month') return [currentMonthStart, today]
+  if (key === 'lastMonth') return [`${lastMonthEnd.slice(0, 7)}-01`, lastMonthEnd]
   return null
 }
 
@@ -155,12 +179,20 @@ function Delta({ value, previous }) {
   </span>
 }
 
-function Kpi({ label, value, previous, hint }) {
+function Kpi({ label, value, previous, hint, formatValue }) {
+  const numericValue = Number(value)
+  const hasValue = value != null && Number.isFinite(numericValue)
+  const formattedValue = !hasValue
+    ? '—'
+    : formatValue
+      ? formatValue(numericValue)
+      : numericValue >= 100000 ? compactFormat.format(numericValue) : numberFormat.format(numericValue)
+  const previousValue = previous == null ? null : Number(previous)
   return <div className="tp-kpi">
     <span className="tp-kpi-label">{label}</span>
-    <strong title={numberFormat.format(value)}>{value >= 100000 ? compactFormat.format(value) : numberFormat.format(value)}</strong>
+    <strong title={hasValue ? formattedValue : 'No data'}>{formattedValue}</strong>
     <div className="tp-kpi-foot">
-      <Delta value={value} previous={previous} />
+      {hasValue && <Delta value={numericValue} previous={Number.isFinite(previousValue) ? previousValue : null} />}
       {hint && <small>{hint}</small>}
     </div>
   </div>
@@ -288,7 +320,20 @@ function SearchPerformanceChart({ daily, startDate, endDate }) {
   </div>
 }
 
-function AnalyticsPanel({ analytics, overview, comparison, startDate, endDate, comparisonStartDate, comparisonEndDate, label }) {
+function AnalyticsPanel({
+  analytics,
+  overview,
+  comparison,
+  daily,
+  comparisonDaily,
+  realtime,
+  realtimeError,
+  startDate,
+  endDate,
+  comparisonStartDate,
+  comparisonEndDate,
+  label
+}) {
   return <section className="tp-panel tp-panel-ga" aria-label="Website visitors from GA4">
     <header className="tp-panel-head">
       <div className="tp-source">
@@ -298,16 +343,148 @@ function AnalyticsPanel({ analytics, overview, comparison, startDate, endDate, c
       <span className="tp-period-tag">{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</span>
     </header>
     <div className="tp-kpis">
-      <Kpi label="Visits" hint="Every time someone arrives" value={analytics.sessions} previous={comparison?.sessions} />
-      <Kpi label="Visitors" hint="Different people" value={analytics.users} previous={comparison?.users} />
-      <Kpi label="Page views" hint="Pages opened in total" value={analytics.pageViews} previous={comparison?.pageViews} />
-      <Kpi label="New visitors" hint="First time on your site" value={analytics.newUsers} previous={comparison?.newUsers} />
+      <Kpi label="Active users" hint="Distinct active users in this period" value={analytics.activeUsers} previous={comparison?.activeUsers} />
+      <Kpi label="Event count" hint="Events recorded by GA4" value={analytics.eventCount} previous={comparison?.eventCount} />
+      <Kpi label="Key events" hint="Events marked as key events" value={analytics.keyEvents} previous={comparison?.keyEvents} />
+      <Kpi label="Views" hint="Pages and screens viewed" value={analytics.pageViews} previous={comparison?.pageViews} />
     </div>
     {comparison && comparisonStartDate && <small className="tp-note">▲ ▼ show the change compared with {formatRange(comparisonStartDate, comparisonEndDate)}.</small>}
+    <details className="tp-extra-metrics">
+      <summary>More GA4 metrics</summary>
+      <div className="tp-kpis">
+        <Kpi label="Sessions" value={analytics.sessions} previous={comparison?.sessions} />
+        <Kpi label="Total users" value={analytics.users} previous={comparison?.users} />
+        <Kpi label="New users" value={analytics.newUsers} previous={comparison?.newUsers} />
+        <Kpi label="Engaged sessions" value={analytics.engagedSessions} previous={comparison?.engagedSessions} />
+        <Kpi label="Engagement rate" value={analytics.engagementRate * 100} previous={comparison ? comparison.engagementRate * 100 : null} hint="Percent of sessions that were engaged" />
+        <Kpi label="Avg. engagement / active user" value={analytics.averageEngagementTimePerActiveUser} previous={comparison?.averageEngagementTimePerActiveUser} formatValue={formatDurationSeconds} />
+      </div>
+    </details>
+    <AnalyticsTrendChart
+      daily={daily}
+      previousDaily={comparisonDaily}
+      startDate={startDate}
+      endDate={endDate}
+      previousStartDate={comparisonStartDate}
+      previousEndDate={comparisonEndDate}
+    />
+    <AnalyticsRealtimePanel
+      activeUsers={analytics.realtimeActiveUsers}
+      breakdown={realtime}
+      error={realtimeError || analytics.realtimeError}
+    />
     {overview && <div className="tp-breakdowns">
       <BreakdownList title="Where visitors come from" rows={overview.channels} totalSessions={analytics.sessions} />
       <BreakdownList title="Visitors by country" rows={overview.countries} totalSessions={analytics.sessions} />
     </div>}
+  </section>
+}
+
+function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previousStartDate, previousEndDate }) {
+  const [selectedMetric, setSelectedMetric] = useState('activeUsers')
+  const chartMetrics = [
+    { key: 'activeUsers', label: 'Active users' },
+    { key: 'eventCount', label: 'Event count' },
+    { key: 'keyEvents', label: 'Key events' },
+    { key: 'pageViews', label: 'Views' }
+  ]
+  if (!Array.isArray(daily) || !startDate || !endDate) return null
+  const valuesForRange = (rows, from, to) => {
+    if (!Array.isArray(rows) || !from || !to) return []
+    const first = Date.parse(`${from}T00:00:00.000Z`)
+    const last = Date.parse(`${to}T00:00:00.000Z`)
+    const dayCount = Math.floor((last - first) / 86400000) + 1
+    if (dayCount <= 0) return []
+    if (dayCount > 10000) return [...rows]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((row) => ({ date: row.date, value: Number(row[selectedMetric]) || 0 }))
+    const byDate = new Map(rows.map((row) => [row.date, row[selectedMetric]]))
+    return Array.from({ length: dayCount }, (_, index) => {
+      const date = addDays(from, index)
+      return { date, value: byDate.get(date) || 0 }
+    })
+  }
+  const currentValues = valuesForRange(daily, startDate, endDate)
+  const previousValues = valuesForRange(previousDaily, previousStartDate, previousEndDate)
+  if (!currentValues.length) return null
+  const width = 720
+  const height = 190
+  const left = 44
+  const right = width - 18
+  const top = 20
+  const bottom = height - 24
+  const maximum = Math.max(1, ...currentValues.map((row) => row.value), ...previousValues.map((row) => row.value))
+  const toPoints = (values) => values.map((row, index) => ({
+    ...row,
+    x: values.length === 1 ? (left + right) / 2 : left + index * (right - left) / (values.length - 1),
+    y: bottom - row.value / maximum * (bottom - top)
+  }))
+  const currentPoints = toPoints(currentValues)
+  const previousPoints = toPoints(previousValues)
+  const labelIndexes = [...new Set([0, Math.floor((currentValues.length - 1) / 2), currentValues.length - 1])]
+  return <div className="tp-chart tp-ga-trend">
+    <div className="tp-chart-head">
+      <strong>{chartMetrics.find((metric) => metric.key === selectedMetric)?.label} by day</strong>
+      <span className="tp-chart-legend">
+        <span><i className="tp-chart-key is-clicks" />{formatRange(startDate, endDate)}</span>
+        {previousPoints.length > 0 && <span><i className="tp-chart-key is-impressions" />Previous period</span>}
+      </span>
+    </div>
+    <label className="tp-chart-metric">
+      <span>Chart metric</span>
+      <select value={selectedMetric} onChange={(event) => setSelectedMetric(event.target.value)}>
+        {chartMetrics.map((metric) => <option key={metric.key} value={metric.key}>{metric.label}</option>)}
+      </select>
+    </label>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`GA4 ${chartMetrics.find((metric) => metric.key === selectedMetric)?.label} from ${startDate} to ${endDate}`}>
+      {[0, 1, 2, 3].map((step) => {
+        const fraction = 1 - step / 3
+        const y = bottom - fraction * (bottom - top)
+        return <g key={step}>
+          <line className="tp-grid" x1={left} x2={right} y1={y} y2={y} />
+          <text className="tp-axis-value" x={left - 7} y={y + 4} textAnchor="end">{compactFormat.format(Math.round(maximum * fraction))}</text>
+        </g>
+      })}
+      {previousPoints.length > 1 && <path className="tp-chart-impressions-line tp-ga-trend-previous" d={smoothPath(previousPoints, top, bottom)} />}
+      {currentPoints.length > 1 && <path className="tp-chart-clicks-line" d={smoothPath(currentPoints, top, bottom)} />}
+      {currentPoints.length === 1 && <circle className="tp-chart-clicks-dot is-active" cx={currentPoints[0].x} cy={currentPoints[0].y} r="4" />}
+    </svg>
+    <div className="tp-month-labels" style={{ gridTemplateColumns: `repeat(${labelIndexes.length}, minmax(0, 1fr))` }}>
+      {labelIndexes.map((index) => <span key={currentValues[index].date}>{formatShortDate(currentValues[index].date)}</span>)}
+    </div>
+  </div>
+}
+
+function AnalyticsRealtimePanel({ activeUsers, breakdown, error }) {
+  const minutes = breakdown?.minutes || []
+  const countries = breakdown?.countries || []
+  const maximum = Math.max(1, ...minutes.map((item) => item.activeUsers))
+  return <section className="tp-ga-realtime" aria-label="GA4 realtime report">
+    <div className="tp-ga-realtime-main">
+      <div className="tp-chart-head">
+        <strong>Active users in last 30 minutes</strong>
+        <span className="tp-chart-legend">Realtime snapshot · rolling 30 minutes</span>
+      </div>
+      <strong className="tp-ga-realtime-total">{displayNumber(activeUsers)}</strong>
+      <small className="tp-muted">Active users by minute</small>
+      {error
+        ? <p className="tp-alert is-error">{error}</p>
+        : <div className="tp-ga-realtime-bars" role="img" aria-label="Active users for each of the last 30 minutes">
+          {minutes.map((item) => <i
+            key={item.minutesAgo}
+            title={`${displayNumber(item.activeUsers)} active users · ${item.minutesAgo === 0 ? 'current minute' : `${item.minutesAgo} min ago`}`}
+            style={{ height: `${Math.max(3, item.activeUsers / maximum * 100)}%` }}
+          />)}
+        </div>}
+    </div>
+    <div className="tp-ga-realtime-countries">
+      <strong>Active users by country</strong>
+      {!countries.length
+        ? <small className="tp-muted">No country breakdown for this period.</small>
+        : <ul>{countries.map((country) => <li key={country.name}>
+          <span>{country.name || '(not set)'}</span><b>{numberFormat.format(country.activeUsers)}</b>
+        </li>)}</ul>}
+    </div>
   </section>
 }
 
@@ -381,7 +558,7 @@ function PeriodPicker({ today, ranges, analyticsPreset, searchConsolePreset, onQ
         <RangePresetButtons source="searchConsole" selected={searchConsolePreset} onSelect={(key) => onPreset('searchConsole', key)} disabled={disabled} label={`Google Search date presets${labelSuffix}`} />
         <label><span>From</span><input type="date" aria-label={`Search Console start date${labelSuffix}`} value={ranges.searchConsoleStartDate} max={maxDate} onChange={(event) => onField('searchConsoleStartDate', event.target.value)} disabled={disabled} /></label>
         <label><span>To</span><input type="date" aria-label={`Search Console end date${labelSuffix}`} value={ranges.searchConsoleEndDate} min={ranges.searchConsoleStartDate || undefined} max={maxDate} onChange={(event) => onField('searchConsoleEndDate', event.target.value)} disabled={disabled} /></label>
-        <small className="tp-hint">Search Console reports whole days and can be a day or two behind, so “Yesterday” is its newest full day.</small>
+        <small className="tp-hint">Search Console data can take up to 3 days to appear. Presets end 3 days ago; use Custom to check newer dates if available.</small>
       </fieldset>
     </div>}
   </div>
@@ -568,7 +745,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const pausedCount = useMemo(() => (data?.websites || []).filter((website) => !website.active).length, [data?.websites])
   const liveUsersTotal = useMemo(() => (data?.websites || []).reduce((sum, website) => (
     website.active && website.traffic?.analyticsPropertyId
-      ? sum + (Number(website.traffic.realtimeActiveUsers ?? website.traffic.analytics?.activeUsers) || 0)
+      ? sum + (Number(website.traffic.realtimeActiveUsers ?? website.traffic.analytics?.realtimeActiveUsers) || 0)
       : sum
   ), 0), [data?.websites])
   const run = data?.run
@@ -614,7 +791,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     const saved = website.traffic?.reportRanges || {}
     const draft = reportRangeDrafts[website._id] || {}
     const today = data?.today || ''
-    const analyticsDefault = presetRange('analytics', 'today', today) || ['', '']
+    const analyticsDefault = presetRange('analytics', '7d', today) || ['', '']
     const searchConsoleDefault = presetRange('searchConsole', '24h', today) || ['', '']
     return {
       analyticsStartDate: draft.analyticsStartDate ?? saved.analyticsStartDate ?? analyticsDefault[0],
@@ -959,7 +1136,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
         <small>{mappedCount} ready, {unmappedCount} need setup</small>
       </div>
       <div className="tp-stat">
-        <span>Visitors online now</span>
+        <span>Active users in last 30 minutes</span>
         <strong className="tp-live"><i aria-hidden="true" />{realtimeSummary.count ? numberFormat.format(liveUsersTotal) : '—'}</strong>
         <small>{realtimeSummary.latestUpdatedAt ? `Updated ${new Date(realtimeSummary.latestUpdatedAt).toLocaleTimeString()}` : 'Waiting for the first refresh'}</small>
       </div>
@@ -1043,7 +1220,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
             : <div className="tp-cards">{filteredWebsites.map((website) => {
               const traffic = website.traffic || {}
               const busy = savingWebsiteId === website._id || updatingWebsiteId === website._id || ['pending', 'processing'].includes(traffic.status)
-              const activeUsers = traffic.realtimeActiveUsers ?? traffic.analytics?.activeUsers
+              const activeUsers = traffic.realtimeActiveUsers ?? traffic.analytics?.realtimeActiveUsers
               const ranges = getReportRanges(website)
               const customReport = customReports[website._id] || traffic.customReport
               const isValidRange = (from, to) => Boolean(from && to && from <= to && to <= (data?.today || ''))
@@ -1071,6 +1248,9 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                 report.analyticsError && `Google Analytics: ${report.analyticsError}`,
                 report.analyticsOverviewError && `Visitor breakdown: ${report.analyticsOverviewError}`,
                 report.analyticsComparisonError && `Previous-period comparison: ${report.analyticsComparisonError}`,
+                report.analyticsDailyError && `GA4 daily chart: ${report.analyticsDailyError}`,
+                report.analyticsComparisonDailyError && `GA4 comparison chart: ${report.analyticsComparisonDailyError}`,
+                report.analyticsRealtimeError && `GA4 realtime breakdown: ${report.analyticsRealtimeError}`,
                 report.searchConsoleError && `Search Console: ${report.searchConsoleError}`,
                 report.searchConsoleOverviewError && `Search Console chart: ${report.searchConsoleOverviewError}`,
                 traffic.realtimeError && `Live visitors: ${traffic.realtimeError}`
@@ -1102,7 +1282,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                     </label>
                     {!website.active && <span className="tp-pill" title="Paused websites are skipped when you check all."><i />Paused</span>}
                     {website.active && !mapped && <span className="tp-pill is-warn"><i />Setup needed</span>}
-                    {activeUsers != null && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} online now</span>}
+                    {activeUsers != null && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} active · 30m</span>}
                     <StatusPill status={traffic.status} />
                     <button className="tp-icon-btn is-danger" type="button" title="Remove from Traffic Check" aria-label={`Remove ${website.name} from Traffic Check`} onClick={() => deleteWebsite(website)} disabled={busy || bulkDeleting || Boolean(deletingWebsiteId)}>
                       {deletingWebsiteId === website._id ? <span className="tp-spin tp-spin-sm" /> : <Icon name="trash" />}
@@ -1169,6 +1349,10 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                       analytics={report.analytics}
                       overview={report.analyticsOverview}
                       comparison={report.analyticsComparison}
+                      daily={report.analyticsDaily}
+                      comparisonDaily={report.analyticsComparisonDaily}
+                      realtime={report.analyticsRealtime}
+                      realtimeError={report.analyticsRealtimeError}
                       startDate={report.analyticsStartDate}
                       endDate={report.analyticsEndDate}
                       comparisonStartDate={report.analyticsComparisonStartDate}
