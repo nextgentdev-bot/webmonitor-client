@@ -44,6 +44,19 @@ const SEARCH_CONSOLE_RANGE_PRESETS = [
   { key: '3m', label: '3 months' }
 ]
 
+const ANALYTICS_METRICS = [
+  { key: 'activeUsers', label: 'Active users', category: 'User', dailyKey: 'activeUsers' },
+  { key: 'averageEngagementTimePerActiveUser', label: 'Average engagement time per active user', category: 'User', formatValue: formatDurationSeconds },
+  { key: 'engagedSessions', label: 'Engaged sessions', category: 'Session' },
+  { key: 'engagementRate', label: 'Engagement rate', category: 'Session', formatValue: (value) => `${displayNumber(value * 100, 1)}%` },
+  { key: 'eventCount', label: 'Event count', category: 'Event', dailyKey: 'eventCount' },
+  { key: 'keyEvents', label: 'Key events', category: 'Event', dailyKey: 'keyEvents' },
+  { key: 'newUsers', label: 'New users', category: 'User' },
+  { key: 'sessions', label: 'Sessions', category: 'Session' },
+  { key: 'users', label: 'Total users', category: 'User' },
+  { key: 'pageViews', label: 'Views', category: 'Page / screen', dailyKey: 'pageViews' }
+]
+
 // One simple choice that sets both sources at once.
 const QUICK_PERIODS = [
   { key: 'latest', label: 'Latest', ga: 'today', sc: '24h', hint: 'GA4: today. Search Console: latest day, ending 3 days ago to allow for reporting delay.' },
@@ -328,12 +341,72 @@ function AnalyticsPanel({
   comparisonDaily,
   realtime,
   realtimeError,
+  liveRealtimeActiveUsers,
+  liveRealtimeMinutes,
+  liveRealtimeCountries,
+  realtimeUpdatedAt,
   startDate,
   endDate,
   comparisonStartDate,
   comparisonEndDate,
   label
 }) {
+  const [selectedMetricKeys, setSelectedMetricKeys] = useState(['activeUsers', 'eventCount', 'keyEvents', 'pageViews'])
+  const [activeMetricSlot, setActiveMetricSlot] = useState(0)
+  const [metricPickerSlot, setMetricPickerSlot] = useState(null)
+  const [metricSearch, setMetricSearch] = useState('')
+  const metricPickerButtonRefs = useRef([])
+  const metricPickerRef = useRef(null)
+  const selectedMetrics = selectedMetricKeys.map((key) => (
+    ANALYTICS_METRICS.find((metric) => metric.key === key) || ANALYTICS_METRICS[0]
+  ))
+  const selectedMetric = selectedMetrics[activeMetricSlot]
+  const metricPickerOpen = metricPickerSlot !== null
+  const matchingMetrics = ANALYTICS_METRICS.filter((metric) => (
+    `${metric.label} ${metric.category}`.toLowerCase().includes(metricSearch.trim().toLowerCase())
+  ))
+
+  useEffect(() => {
+    if (!metricPickerOpen) return undefined
+    const trigger = metricPickerButtonRefs.current[metricPickerSlot]
+    metricPickerRef.current?.focus()
+    function handleDialogKeyDown(event) {
+      if (event.key === 'Escape') {
+        setMetricPickerSlot(null)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const buttons = metricPickerRef.current?.querySelectorAll('button:not(:disabled)')
+      if (!buttons?.length) return
+      const first = buttons[0]
+      const last = buttons[buttons.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleDialogKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleDialogKeyDown)
+      trigger?.focus()
+    }
+  }, [metricPickerOpen, metricPickerSlot])
+
+  function closeMetricPicker() {
+    setMetricPickerSlot(null)
+    setMetricSearch('')
+  }
+
+  function formatSelectedValue(metric, value) {
+    if (value == null || !Number.isFinite(Number(value))) return '—'
+    const numericValue = Number(value)
+    if (metric.formatValue) return metric.formatValue(numericValue)
+    return numericValue >= 100000 ? compactFormat.format(numericValue) : numberFormat.format(numericValue)
+  }
+
   return <section className="tp-panel tp-panel-ga" aria-label="Website visitors from GA4">
     <header className="tp-panel-head">
       <div className="tp-source">
@@ -342,11 +415,59 @@ function AnalyticsPanel({
       </div>
       <span className="tp-period-tag">{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</span>
     </header>
-    <div className="tp-kpis">
-      <Kpi label="Active users" hint="Distinct active users in this period" value={analytics.activeUsers} previous={comparison?.activeUsers} />
-      <Kpi label="Event count" hint="Events recorded by GA4" value={analytics.eventCount} previous={comparison?.eventCount} />
-      <Kpi label="Key events" hint="Events marked as key events" value={analytics.keyEvents} previous={comparison?.keyEvents} />
-      <Kpi label="Views" hint="Pages and screens viewed" value={analytics.pageViews} previous={comparison?.pageViews} />
+    <div className="tp-ga-summary-chart">
+      <div className="tp-kpis">
+        {selectedMetrics.map((metric, index) => {
+          const value = analytics[metric.key]
+          const previous = comparison?.[metric.key]
+          return <div
+            key={index}
+            className={`tp-kpi tp-kpi-configurable${index === activeMetricSlot ? ' tp-kpi-selected' : ''}`}
+            role="group"
+            aria-label={`Metric detail ${index + 1}: ${metric.label}`}
+            onClick={() => setActiveMetricSlot(index)}
+          >
+            <button
+              ref={(element) => { metricPickerButtonRefs.current[index] = element }}
+              type="button"
+              className="tp-metric-selector"
+              aria-label={`Choose a metric for detail ${index + 1}; currently ${metric.label}`}
+              aria-haspopup="dialog"
+              aria-expanded={metricPickerOpen && metricPickerSlot === index}
+              aria-pressed={index === activeMetricSlot}
+              onClick={() => {
+                setActiveMetricSlot(index)
+                setMetricSearch('')
+                setMetricPickerSlot(index)
+              }}
+            >
+              <span>{metric.label}</span><Icon name="chevron" />
+            </button>
+            <button
+              type="button"
+              className="tp-kpi-value-select"
+              aria-label={`Show ${metric.label} details and chart`}
+              aria-pressed={index === activeMetricSlot}
+              onClick={() => setActiveMetricSlot(index)}
+            >
+              <strong title={value == null ? 'No data' : undefined}>{formatSelectedValue(metric, value)}</strong>
+              <span className="tp-kpi-foot">
+                {value != null && <Delta value={Number(value)} previous={previous == null ? null : Number(previous)} />}
+                {metric.key === 'activeUsers' && <small>Distinct active users in this period</small>}
+              </span>
+            </button>
+          </div>
+        })}
+      </div>
+      <AnalyticsTrendChart
+        daily={daily}
+        previousDaily={comparisonDaily}
+        startDate={startDate}
+        endDate={endDate}
+        previousStartDate={comparisonStartDate}
+        previousEndDate={comparisonEndDate}
+        metric={selectedMetric}
+      />
     </div>
     {comparison && comparisonStartDate && <small className="tp-note">▲ ▼ show the change compared with {formatRange(comparisonStartDate, comparisonEndDate)}.</small>}
     <details className="tp-extra-metrics">
@@ -360,34 +481,78 @@ function AnalyticsPanel({
         <Kpi label="Avg. engagement / active user" value={analytics.averageEngagementTimePerActiveUser} previous={comparison?.averageEngagementTimePerActiveUser} formatValue={formatDurationSeconds} />
       </div>
     </details>
-    <AnalyticsTrendChart
-      daily={daily}
-      previousDaily={comparisonDaily}
-      startDate={startDate}
-      endDate={endDate}
-      previousStartDate={comparisonStartDate}
-      previousEndDate={comparisonEndDate}
-    />
     <AnalyticsRealtimePanel
-      activeUsers={analytics.realtimeActiveUsers}
+      activeUsers={liveRealtimeActiveUsers ?? analytics.realtimeActiveUsers}
       breakdown={realtime}
-      error={realtimeError || analytics.realtimeError}
+      minutes={liveRealtimeMinutes}
+      countries={liveRealtimeCountries}
+      updatedAt={realtimeUpdatedAt}
+      error={realtimeUpdatedAt ? realtimeError : realtimeError || analytics.realtimeError}
     />
     {overview && <div className="tp-breakdowns">
       <BreakdownList title="Where visitors come from" rows={overview.channels} totalSessions={analytics.sessions} />
       <BreakdownList title="Visitors by country" rows={overview.countries} totalSessions={analytics.sessions} />
     </div>}
+    {metricPickerOpen && <div
+      className="tp-metric-dialog-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeMetricPicker()
+      }}
+    >
+      <section
+        ref={metricPickerRef}
+        className="tp-metric-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tp-metric-dialog-title"
+        tabIndex="-1"
+      >
+        <header className="tp-metric-dialog-head">
+          <div>
+            <h3 id="tp-metric-dialog-title">Choose a metric</h3>
+            <p>Select a metric for this detail and the chart below.</p>
+          </div>
+          <button type="button" className="tp-icon-btn" aria-label="Close metric picker" onClick={closeMetricPicker}>×</button>
+        </header>
+        <label className="tp-metric-search">
+          <Icon name="search" />
+          <input
+            type="search"
+            autoFocus
+            value={metricSearch}
+            onChange={(event) => setMetricSearch(event.target.value)}
+            placeholder="Search metrics"
+            aria-label="Search metrics"
+          />
+        </label>
+        <div className="tp-metric-options">
+          {matchingMetrics.length
+            ? matchingMetrics.map((metric) => <button
+              key={metric.key}
+              type="button"
+              className={`tp-metric-option${metric.key === selectedMetrics[metricPickerSlot]?.key ? ' is-selected' : ''}`}
+              aria-pressed={metric.key === selectedMetrics[metricPickerSlot]?.key}
+              onClick={() => {
+                const slot = metricPickerSlot
+                if (slot === null) return
+                setSelectedMetricKeys((current) => current.map((key, index) => index === slot ? metric.key : key))
+                setActiveMetricSlot(slot)
+                closeMetricPicker()
+              }}
+            >
+              <span><strong>{metric.label}</strong><small>{metric.category}</small></span>
+              {metric.key === selectedMetrics[metricPickerSlot]?.key && <Icon name="check" />}
+            </button>)
+            : <p className="tp-metric-no-results">No metrics match “{metricSearch.trim()}”.</p>}
+        </div>
+        <p className="tp-metric-dialog-note">Daily trends are available for Active users, Event count, Key events, and Views.</p>
+      </section>
+    </div>}
   </section>
 }
 
-function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previousStartDate, previousEndDate }) {
-  const [selectedMetric, setSelectedMetric] = useState('activeUsers')
-  const chartMetrics = [
-    { key: 'activeUsers', label: 'Active users' },
-    { key: 'eventCount', label: 'Event count' },
-    { key: 'keyEvents', label: 'Key events' },
-    { key: 'pageViews', label: 'Views' }
-  ]
+function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previousStartDate, previousEndDate, metric }) {
+  const [hover, setHover] = useState(null)
   if (!Array.isArray(daily) || !startDate || !endDate) return null
   const valuesForRange = (rows, from, to) => {
     if (!Array.isArray(rows) || !from || !to) return []
@@ -397,13 +562,17 @@ function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previou
     if (dayCount <= 0) return []
     if (dayCount > 10000) return [...rows]
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((row) => ({ date: row.date, value: Number(row[selectedMetric]) || 0 }))
-    const byDate = new Map(rows.map((row) => [row.date, row[selectedMetric]]))
+      .map((row) => ({ date: row.date, value: Number(row[metric.dailyKey]) || 0 }))
+    const byDate = new Map(rows.map((row) => [row.date, row[metric.dailyKey]]))
     return Array.from({ length: dayCount }, (_, index) => {
       const date = addDays(from, index)
       return { date, value: byDate.get(date) || 0 }
     })
   }
+  if (!metric.dailyKey) return <div className="tp-chart tp-ga-trend">
+    <div className="tp-chart-head"><strong>{metric.label} by day</strong></div>
+    <p className="tp-ga-trend-unavailable">Daily trend data isn’t available for this metric in the current report.</p>
+  </div>
   const currentValues = valuesForRange(daily, startDate, endDate)
   const previousValues = valuesForRange(previousDaily, previousStartDate, previousEndDate)
   if (!currentValues.length) return null
@@ -422,21 +591,56 @@ function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previou
   const currentPoints = toPoints(currentValues)
   const previousPoints = toPoints(previousValues)
   const labelIndexes = [...new Set([0, Math.floor((currentValues.length - 1) / 2), currentValues.length - 1])]
+  const currentLine = currentPoints.length > 1 ? smoothPath(currentPoints, top, bottom) : ''
+  const currentArea = currentPoints.length > 1
+    ? `${currentLine} L${currentPoints[currentPoints.length - 1].x},${bottom} L${currentPoints[0].x},${bottom} Z`
+    : ''
+  const previousIndex = hover == null || !previousPoints.length
+    ? null
+    : previousPoints.length === 1
+      ? 0
+      : Math.round(hover * (previousPoints.length - 1) / Math.max(1, currentPoints.length - 1))
+  const active = hover == null ? null : currentValues[hover]
+  const activePoint = hover == null ? null : currentPoints[hover]
+  const activePrevious = previousIndex == null ? null : previousValues[previousIndex]
+  const activePreviousPoint = previousIndex == null ? null : previousPoints[previousIndex]
+  const formatMetricValue = (value) => metric.formatValue
+    ? metric.formatValue(value)
+    : value >= 100000 ? compactFormat.format(value) : numberFormat.format(value)
+
+  function moveHover(event) {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    if (!bounds.width) return
+    const cursorX = left + (event.clientX - bounds.left) / bounds.width * (right - left)
+    let low = 0
+    let high = currentPoints.length - 1
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2)
+      if (currentPoints[middle].x < cursorX) low = middle + 1
+      else high = middle
+    }
+    const previous = Math.max(0, low - 1)
+    setHover(Math.abs(currentPoints[previous].x - cursorX) <= Math.abs(currentPoints[low].x - cursorX) ? previous : low)
+  }
+
+  function handleChartKeyDown(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const current = hover ?? 0
+    setHover(Math.max(0, Math.min(currentValues.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1))))
+  }
+
   return <div className="tp-chart tp-ga-trend">
     <div className="tp-chart-head">
-      <strong>{chartMetrics.find((metric) => metric.key === selectedMetric)?.label} by day</strong>
+      <strong>{metric.label} by day</strong>
       <span className="tp-chart-legend">
         <span><i className="tp-chart-key is-clicks" />{formatRange(startDate, endDate)}</span>
         {previousPoints.length > 0 && <span><i className="tp-chart-key is-impressions" />Previous period</span>}
       </span>
     </div>
-    <label className="tp-chart-metric">
-      <span>Chart metric</span>
-      <select value={selectedMetric} onChange={(event) => setSelectedMetric(event.target.value)}>
-        {chartMetrics.map((metric) => <option key={metric.key} value={metric.key}>{metric.label}</option>)}
-      </select>
-    </label>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`GA4 ${chartMetrics.find((metric) => metric.key === selectedMetric)?.label} from ${startDate} to ${endDate}`}>
+    <div className="tp-chart-body">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`GA4 ${metric.label} from ${startDate} to ${endDate}`}>
+      {currentArea && <path className="tp-ga-trend-area" d={currentArea} />}
       {[0, 1, 2, 3].map((step) => {
         const fraction = 1 - step / 3
         const y = bottom - fraction * (bottom - top)
@@ -446,35 +650,108 @@ function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previou
         </g>
       })}
       {previousPoints.length > 1 && <path className="tp-chart-impressions-line tp-ga-trend-previous" d={smoothPath(previousPoints, top, bottom)} />}
-      {currentPoints.length > 1 && <path className="tp-chart-clicks-line" d={smoothPath(currentPoints, top, bottom)} />}
+      {currentLine && <path className="tp-chart-clicks-line" d={currentLine} />}
       {currentPoints.length === 1 && <circle className="tp-chart-clicks-dot is-active" cx={currentPoints[0].x} cy={currentPoints[0].y} r="4" />}
-    </svg>
+      {activePoint && <>
+        <line className="tp-guide" x1={activePoint.x} x2={activePoint.x} y1={top} y2={bottom} />
+        <circle className="tp-chart-clicks-dot is-active" cx={activePoint.x} cy={activePoint.y} r="5" />
+        {activePreviousPoint && <circle className="tp-chart-impressions-dot is-active" cx={activePreviousPoint.x} cy={activePreviousPoint.y} r="5" />}
+      </>}
+      <rect
+        className="tp-chart-hit-area"
+        x={left}
+        y={top}
+        width={right - left}
+        height={bottom - top}
+        fill="transparent"
+        tabIndex="0"
+        aria-label={`Explore daily ${metric.label} values with the pointer or arrow keys`}
+        onPointerDown={moveHover}
+        onPointerMove={moveHover}
+        onPointerLeave={() => setHover(null)}
+        onFocus={() => setHover(0)}
+        onBlur={() => setHover(null)}
+        onKeyDown={handleChartKeyDown}
+      />
+      </svg>
+      {active && <div
+        className="tp-chart-tooltip"
+        style={{
+          left: `${Math.max(12, Math.min(88, activePoint.x / width * 100))}%`,
+          top: `${Math.max(16, Math.min(88, Math.min(activePoint.y, activePreviousPoint?.y ?? activePoint.y) / height * 100))}%`
+        }}
+      >
+        <strong>{activePrevious ? `${formatShortDate(active.date)} vs ${formatShortDate(activePrevious.date)}` : formatShortDate(active.date)}</strong>
+        <span><i className="tp-chart-key is-clicks" />Current period <b>{formatMetricValue(active.value)}</b></span>
+        {activePrevious && <span><i className="tp-chart-key is-impressions" />Previous period <b>{formatMetricValue(activePrevious.value)}</b></span>}
+      </div>}
+    </div>
     <div className="tp-month-labels" style={{ gridTemplateColumns: `repeat(${labelIndexes.length}, minmax(0, 1fr))` }}>
-      {labelIndexes.map((index) => <span key={currentValues[index].date}>{formatShortDate(currentValues[index].date)}</span>)}
+      {labelIndexes.map((index) => <span key={currentValues[index].date} className={hover === index ? 'is-active' : ''}>{formatShortDate(currentValues[index].date)}</span>)}
     </div>
   </div>
 }
 
-function AnalyticsRealtimePanel({ activeUsers, breakdown, error }) {
-  const minutes = breakdown?.minutes || []
-  const countries = breakdown?.countries || []
+function AnalyticsRealtimePanel({ activeUsers, breakdown, minutes: liveMinutes, countries: liveCountries, updatedAt, error }) {
+  const [hoveredMinuteAgo, setHoveredMinuteAgo] = useState(null)
+  const minutes = liveMinutes?.length ? liveMinutes : breakdown?.minutes || []
+  const countries = updatedAt ? liveCountries || [] : breakdown?.countries || []
   const maximum = Math.max(1, ...minutes.map((item) => item.activeUsers))
+  const hoveredMinuteIndex = minutes.findIndex((item) => item.minutesAgo === hoveredMinuteAgo)
+  const hoveredMinute = hoveredMinuteIndex >= 0 ? minutes[hoveredMinuteIndex] : null
+
+  function handleChartPointerMove(event) {
+    if (!minutes.length) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    if (!bounds.width) return
+    const progress = Math.max(0, Math.min(0.999999, (event.clientX - bounds.left) / bounds.width))
+    const index = Math.min(minutes.length - 1, Math.floor(progress * minutes.length))
+    setHoveredMinuteAgo(minutes[index].minutesAgo)
+  }
+
+  function handleBarKeyDown(event, index) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const nextIndex = Math.max(0, Math.min(minutes.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))
+    event.currentTarget.parentElement?.children[nextIndex]?.focus()
+  }
+
   return <section className="tp-ga-realtime" aria-label="GA4 realtime report">
     <div className="tp-ga-realtime-main">
       <div className="tp-chart-head">
         <strong>Active users in last 30 minutes</strong>
-        <span className="tp-chart-legend">Realtime snapshot · rolling 30 minutes</span>
+        <span className="tp-chart-legend">{updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : 'Waiting for the latest realtime snapshot'}</span>
       </div>
       <strong className="tp-ga-realtime-total">{displayNumber(activeUsers)}</strong>
-      <small className="tp-muted">Active users by minute</small>
+      <small className="tp-muted">Active users by minute · refreshes about once a minute</small>
       {error
         ? <p className="tp-alert is-error">{error}</p>
-        : <div className="tp-ga-realtime-bars" role="img" aria-label="Active users for each of the last 30 minutes">
-          {minutes.map((item) => <i
-            key={item.minutesAgo}
-            title={`${displayNumber(item.activeUsers)} active users · ${item.minutesAgo === 0 ? 'current minute' : `${item.minutesAgo} min ago`}`}
-            style={{ height: `${Math.max(3, item.activeUsers / maximum * 100)}%` }}
-          />)}
+        : <div
+          className="tp-ga-realtime-chart"
+          onPointerMove={handleChartPointerMove}
+          onPointerLeave={() => setHoveredMinuteAgo(null)}
+        >
+          {hoveredMinute && <div
+            className="tp-ga-realtime-tooltip"
+            role="tooltip"
+            style={{ left: `${Math.max(18, Math.min(82, (hoveredMinuteIndex + 0.5) / minutes.length * 100))}%` }}
+          >
+            <small>{hoveredMinute.minutesAgo === 0 ? 'Current minute' : `${hoveredMinute.minutesAgo} mins ago`}</small>
+            <span>Active users <b>{numberFormat.format(hoveredMinute.activeUsers)}</b></span>
+          </div>}
+          <div className="tp-ga-realtime-bars" role="group" aria-label="Active users for each of the last 30 minutes">
+            {minutes.map((item, index) => <button
+              key={item.minutesAgo}
+              type="button"
+              aria-label={`${item.minutesAgo === 0 ? 'Current minute' : `${item.minutesAgo} mins ago`}: ${displayNumber(item.activeUsers)} active users`}
+              aria-pressed={hoveredMinuteAgo === item.minutesAgo}
+              tabIndex={index === 0 ? 0 : -1}
+              onFocus={() => setHoveredMinuteAgo(item.minutesAgo)}
+              onBlur={() => setHoveredMinuteAgo(null)}
+              onKeyDown={(event) => handleBarKeyDown(event, index)}
+              style={{ height: `${Math.max(3, item.activeUsers / maximum * 100)}%` }}
+            />)}
+          </div>
         </div>}
     </div>
     <div className="tp-ga-realtime-countries">
@@ -615,7 +892,7 @@ function GettingStarted({ connected, canConnect, googleBusy, onConnect, matchedC
         <div><dt>Impressions</dt><dd>How many times your website was shown in Google results.</dd></div>
         <div><dt>Click rate</dt><dd>The share of impressions that turned into a click.</dd></div>
         <div><dt>Average position</dt><dd>Where you usually rank in Google. 1 is the top, so lower is better.</dd></div>
-        <div><dt>Live visitors</dt><dd>People on the website right now, refreshed about every 10 minutes.</dd></div>
+        <div><dt>Live visitors</dt><dd>People on the website right now, refreshed about every minute.</dd></div>
         <div><dt>Matching a website</dt><dd>Telling Traffic Check which Google property belongs to which website.</dd></div>
       </dl>
     </details>
@@ -1143,7 +1420,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       <div className="tp-stat">
         <span>Background worker</span>
         <strong className={workerOnline ? 'is-ok' : 'is-off'}><i aria-hidden="true" />{workerOnline ? 'Online' : 'Offline'}</strong>
-        <small>{workerOnline ? 'Live numbers refresh every 10 minutes' : 'Reports will wait until it is back online'}</small>
+        <small>{workerOnline ? 'Live numbers refresh about every minute' : 'Reports will wait until it is back online'}</small>
       </div>
     </div>
 
@@ -1352,7 +1629,13 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                       daily={report.analyticsDaily}
                       comparisonDaily={report.analyticsComparisonDaily}
                       realtime={report.analyticsRealtime}
-                      realtimeError={report.analyticsRealtimeError}
+                      realtimeError={traffic.realtimeUpdatedAt
+                        ? traffic.realtimeError
+                        : traffic.realtimeError || report.analyticsRealtimeError}
+                      liveRealtimeActiveUsers={traffic.realtimeActiveUsers}
+                      liveRealtimeMinutes={traffic.realtimeMinutes}
+                      liveRealtimeCountries={traffic.realtimeCountries}
+                      realtimeUpdatedAt={traffic.realtimeUpdatedAt}
                       startDate={report.analyticsStartDate}
                       endDate={report.analyticsEndDate}
                       comparisonStartDate={report.analyticsComparisonStartDate}
