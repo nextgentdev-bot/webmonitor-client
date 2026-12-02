@@ -38,7 +38,7 @@ const ANALYTICS_RANGE_PRESETS = [
 ]
 
 const SEARCH_CONSOLE_RANGE_PRESETS = [
-  { key: '24h', label: 'Latest day' },
+  { key: '24h', label: '24 hours' },
   { key: '7d', label: '7 days' },
   { key: '28d', label: '28 days' },
   { key: '3m', label: '3 months' }
@@ -59,9 +59,9 @@ const ANALYTICS_METRICS = [
 
 // One simple choice that sets both sources at once.
 const QUICK_PERIODS = [
-  { key: 'latest', label: 'Latest', ga: 'today', sc: '24h', hint: 'GA4: today. Search Console: latest day, ending 3 days ago to allow for reporting delay.' },
-  { key: '7d', label: 'Last 7 days', ga: '7d', sc: '7d', hint: 'GA4 shows the last 7 complete days. Search Console ends 3 days ago.' },
-  { key: '28d', label: 'Last 28 days', ga: '28d', sc: '28d', hint: 'GA4 shows the last 28 complete days. Search Console ends 3 days ago.' },
+  { key: 'latest', label: 'Latest', ga: 'today', sc: '24h', hint: 'GA4: today. Search Console: latest hourly data; recent values may be incomplete and can change.' },
+  { key: '7d', label: 'Last 7 days', ga: '7d', sc: '7d', hint: 'GA4 shows the last 7 complete days. Search Console uses its latest complete daily data; use 24 hours for fresher hourly data.' },
+  { key: '28d', label: 'Last 28 days', ga: '28d', sc: '28d', hint: 'GA4 shows the last 28 complete days. Search Console uses its latest complete daily data; use 24 hours for fresher hourly data.' },
   { key: '3m', label: 'Last 3 months', ga: '90d', sc: '3m', hint: 'GA4 and Search Console use their latest available date ranges.' }
 ]
 
@@ -88,11 +88,15 @@ function subtractMonths(isoDate, months) {
   return date.toISOString().slice(0, 10)
 }
 
-function presetRange(source, key, today) {
-  if (!today) return null
+function presetRange(source, key, today, searchConsoleToday = today) {
+  const rangeToday = source === 'searchConsole' ? searchConsoleToday : today
+  if (!rangeToday) return null
   if (source === 'searchConsole') {
-    const endDate = addDays(today, -3)
-    if (key === '24h') return [endDate, endDate]
+    if (key === '24h') {
+      const endDate = addDays(rangeToday, -1)
+      return [endDate, endDate]
+    }
+    const endDate = addDays(rangeToday, -2)
     if (key === '7d') return [addDays(endDate, -6), endDate]
     if (key === '28d') return [addDays(endDate, -27), endDate]
     if (key === '3m') return [subtractMonths(endDate, 3), endDate]
@@ -117,20 +121,23 @@ function presetRange(source, key, today) {
   return null
 }
 
-function selectedPreset(source, startDate, endDate, today, customSelected) {
+function selectedPreset(source, startDate, endDate, today, customSelected, searchConsoleToday) {
   if (customSelected) return 'custom'
   const presets = source === 'searchConsole' ? SEARCH_CONSOLE_RANGE_PRESETS : ANALYTICS_RANGE_PRESETS
   return presets.find(({ key }) => {
-    const range = presetRange(source, key, today)
+    const range = presetRange(source, key, today, searchConsoleToday)
     return range?.[0] === startDate && range?.[1] === endDate
   })?.key || 'custom'
 }
 
-function RangePresetButtons({ source, selected, onSelect, disabled, label }) {
+function RangePresetButtons({ source, selected, onSelect, disabled, label, hourlySearchConsole = false }) {
   const presets = source === 'searchConsole' ? SEARCH_CONSOLE_RANGE_PRESETS : ANALYTICS_RANGE_PRESETS
   return <div className={`tp-range-presets is-${source === 'searchConsole' ? 'sc' : 'ga'}`} role="group" aria-label={label}>
-    {presets.map((preset) => <button key={preset.key} type="button" className={selected === preset.key ? 'is-active' : ''} aria-pressed={selected === preset.key} onClick={() => onSelect(preset.key)} disabled={disabled}>{preset.label}</button>)}
-    <button type="button" className={selected === 'custom' ? 'is-active' : ''} aria-pressed={selected === 'custom'} onClick={() => onSelect('custom')} disabled={disabled}>Custom</button>
+    {presets.map((preset) => {
+      const presetLabel = source === 'searchConsole' && preset.key === '24h' && !hourlySearchConsole ? 'Latest day' : preset.label
+      return <button key={preset.key} type="button" className={selected === preset.key ? 'is-active' : ''} aria-pressed={selected === preset.key} onClick={() => onSelect(preset.key)} disabled={disabled}>{presetLabel}</button>
+    })}
+    <button type="button" className={selected === 'custom' ? 'is-active' : ''} aria-pressed={selected === 'custom'} onClick={() => onSelect('custom')} disabled={disabled}>More</button>
   </div>
 }
 
@@ -226,42 +233,73 @@ function BreakdownList({ title, rows, totalSessions }) {
   </section>
 }
 
-function SearchPerformanceChart({ daily, startDate, endDate }) {
+const SEARCH_CONSOLE_METRICS = [
+  { key: 'clicks', label: 'Total clicks', hint: 'Visits from Google', className: 'clicks' },
+  { key: 'impressions', label: 'Total impressions', hint: 'Times shown in Google', className: 'impressions' },
+  { key: 'ctr', label: 'Average CTR', hint: 'Clicks ÷ impressions', className: 'ctr' },
+  { key: 'position', label: 'Average position', hint: 'Lower is better', className: 'position' }
+]
+
+function searchConsoleMetricValue(metric, value) {
+  if (metric === 'ctr') return `${displayNumber(value * 100, 1)}%`
+  if (metric === 'position') return displayNumber(value, 1)
+  return numberFormat.format(value)
+}
+
+function formatSearchConsoleHour(hour) {
+  const start = new Date(hour)
+  if (!Number.isFinite(start.getTime())) return hour
+  const end = new Date(start.getTime() + 60 * 60 * 1000)
+  const date = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+  const startTime = start.toLocaleTimeString(undefined, { hour: 'numeric' })
+  const endTime = end.toLocaleTimeString(undefined, { hour: 'numeric' })
+  const timeZone = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
+    .formatToParts(start)
+    .find((part) => part.type === 'timeZoneName')?.value
+  return `${date}, ${startTime}–${endTime}${timeZone ? ` ${timeZone}` : ''}`
+}
+
+function SearchPerformanceChart({ daily, startDate, endDate, dataState, selectedMetricKeys }) {
   const [hover, setHover] = useState(null)
+  const hourly = dataState === 'hourly_all'
   const rowsByDate = new Map((daily || []).map((row) => [row.date, row]))
   const rangeLength = Date.parse(`${endDate}T00:00:00.000Z`) - Date.parse(`${startDate}T00:00:00.000Z`)
   const dayCount = Math.floor(rangeLength / 86400000) + 1
-  const values = dayCount > 0 && dayCount <= 10000
+  const dailyValues = dayCount > 0 && dayCount <= 10000
     ? Array.from({ length: dayCount }, (_, index) => {
       const date = addDays(startDate, index)
       const row = rowsByDate.get(date)
-      return { date, clicks: row?.clicks || 0, impressions: row?.impressions || 0 }
+      return { date, clicks: row?.clicks || 0, impressions: row?.impressions || 0, ctr: row?.ctr || 0, position: row?.position || 0 }
     })
     : [...(daily || [])].sort((first, second) => first.date.localeCompare(second.date))
+  const values = hourly
+    ? [...(daily || [])].sort((first, second) => Date.parse(first.hour) - Date.parse(second.hour))
+    : dailyValues
   const width = 720
   const height = 210
   const left = 44
   const right = width - 48
   const top = 28
   const bottom = height - 28
-  const maxClicks = Math.max(1, ...values.map((item) => item.clicks))
-  const maxImpressions = Math.max(1, ...values.map((item) => item.impressions))
-  const clickPoints = values.map((item, index) => ({
-    ...item,
-    x: values.length === 1 ? (left + right) / 2 : left + index * (right - left) / (values.length - 1),
-    y: bottom - item.clicks / maxClicks * (bottom - top)
-  }))
-  const impressionPoints = values.map((item, index) => ({
-    ...item,
-    x: values.length === 1 ? (left + right) / 2 : left + index * (right - left) / (values.length - 1),
-    y: bottom - item.impressions / maxImpressions * (bottom - top)
-  }))
-  if (!values.length) return null
-  const clickLine = smoothPath(clickPoints, top, bottom)
-  const impressionLine = smoothPath(impressionPoints, top, bottom)
-  const active = hover == null ? null : values[hover]
-  const labelIndexes = [...new Set(Array.from({ length: Math.min(6, values.length) }, (_, index) => (
-    values.length === 1 ? 0 : Math.round(index * (values.length - 1) / (Math.min(6, values.length) - 1))
+  const xForIndex = (index) => values.length === 1
+    ? (left + right) / 2
+    : left + index * (right - left) / (values.length - 1)
+  const selectedMetrics = SEARCH_CONSOLE_METRICS.filter((metric) => selectedMetricKeys.includes(metric.key))
+  const series = selectedMetrics.map((metric) => {
+    const valueFor = (row) => metric.key === 'ctr' ? row.ctr * 100 : row[metric.key]
+    const maximum = Math.max(1, ...values.map(valueFor))
+    const points = values.map((row, index) => ({
+      ...row,
+      x: xForIndex(index),
+      y: bottom - valueFor(row) / maximum * (bottom - top)
+    }))
+    return { metric, points, path: smoothPath(points, top, bottom) }
+  })
+  const activeIndex = hover == null || !values.length ? null : Math.min(hover, values.length - 1)
+  const active = activeIndex == null ? null : values[activeIndex]
+  const labelCount = Math.min(6, values.length)
+  const labelIndexes = [...new Set(Array.from({ length: labelCount }, (_, index) => (
+    labelCount === 1 ? 0 : Math.round(index * (values.length - 1) / (labelCount - 1))
   )))]
 
   function moveHover(event) {
@@ -272,11 +310,11 @@ function SearchPerformanceChart({ daily, startDate, endDate }) {
     let high = values.length - 1
     while (low < high) {
       const middle = Math.floor((low + high) / 2)
-      if (clickPoints[middle].x < cursorX) low = middle + 1
+      if (xForIndex(middle) < cursorX) low = middle + 1
       else high = middle
     }
     const previous = Math.max(0, low - 1)
-    setHover(Math.abs(clickPoints[previous].x - cursorX) <= Math.abs(clickPoints[low].x - cursorX) ? previous : low)
+    setHover(Math.abs(xForIndex(previous) - cursorX) <= Math.abs(xForIndex(low) - cursorX) ? previous : low)
   }
 
   function handleChartKeyDown(event) {
@@ -286,47 +324,43 @@ function SearchPerformanceChart({ daily, startDate, endDate }) {
     setHover(Math.max(0, Math.min(values.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1))))
   }
 
-  return <div className="tp-chart">
+  if (!values.length) return <p className="tp-chart-empty">No {hourly ? 'hourly' : 'daily'} Search Console data is available for this range.</p>
+  const activePoints = series.map(({ points }) => points[activeIndex]).filter(Boolean)
+  const tooltipY = activePoints.length ? Math.min(...activePoints.map((point) => point.y)) : bottom
+
+  return <div className={`tp-chart tp-sc-chart${hourly ? ' is-hourly' : ''}`}>
     <div className="tp-chart-head">
-      <strong>Day by day</strong>
+      <strong>{hourly ? 'Hourly' : 'Day by day'}</strong>
       <span className="tp-chart-legend">
-        <span><i className="tp-chart-key is-clicks" />Clicks (left scale)</span>
-        <span><i className="tp-chart-key is-impressions" />Impressions (right scale)</span>
+        {selectedMetrics.map((metric) => <span key={metric.key}><i className={`tp-chart-key is-${metric.className}`} />{metric.label}</span>)}
       </span>
     </div>
     <div className="tp-chart-scroll"><div className="tp-chart-inner">
     <div className="tp-chart-body">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Search Console clicks and impressions from ${startDate} to ${endDate}`}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Search Console ${hourly ? 'hourly' : 'daily'} metrics from ${startDate} to ${endDate}`}>
         {[0, 1, 2, 3].map((step) => {
           const fraction = 1 - step / 3
           const y = bottom - fraction * (bottom - top)
-          return <g key={step}>
-            <line className="tp-grid" x1={left} x2={right} y1={y} y2={y} />
-            <text className="tp-axis-value" x={left - 7} y={y + 4} textAnchor="end">{compactFormat.format(Math.round(maxClicks * fraction))}</text>
-            <text className="tp-axis-value" x={right + 7} y={y + 4}>{compactFormat.format(Math.round(maxImpressions * fraction))}</text>
-          </g>
+          return <line key={step} className="tp-grid" x1={left} x2={right} y1={y} y2={y} />
         })}
-        {values.length > 1 && <>
-          <path className="tp-chart-clicks-line" d={clickLine} />
-          <path className="tp-chart-impressions-line" d={impressionLine} />
-        </>}
-        {active && <>
-          <line className="tp-guide" x1={clickPoints[hover].x} x2={clickPoints[hover].x} y1={top} y2={bottom} />
-          <circle className="tp-chart-clicks-dot is-active" cx={clickPoints[hover].x} cy={clickPoints[hover].y} r="5" />
-          <circle className="tp-chart-impressions-dot is-active" cx={impressionPoints[hover].x} cy={impressionPoints[hover].y} r="5" />
-        </>}
+        {series.map(({ metric, points, path }) => <g key={metric.key}>
+          {values.length > 1 && <path className={`tp-sc-line is-${metric.className}`} d={path} />}
+          {active && <circle className={`tp-sc-dot is-${metric.className}`} cx={points[activeIndex].x} cy={points[activeIndex].y} r="5" />}
+        </g>)}
+        {active && <line className="tp-guide" x1={xForIndex(activeIndex)} x2={xForIndex(activeIndex)} y1={top} y2={bottom} />}
         <rect className="tp-chart-hit-area" x={left} y={top} width={right - left} height={bottom - top} fill="transparent" tabIndex="0" aria-label="Explore chart values with the pointer or arrow keys" onPointerDown={moveHover} onPointerMove={moveHover} onPointerLeave={() => setHover(null)} onFocus={() => setHover(0)} onBlur={() => setHover(null)} onKeyDown={handleChartKeyDown} />
       </svg>
-      {active && <div className="tp-chart-tooltip" style={{ left: `${Math.max(12, Math.min(88, clickPoints[hover].x / width * 100))}%`, top: `${Math.max(16, Math.min(88, Math.min(clickPoints[hover].y, impressionPoints[hover].y) / height * 100))}%` }}>
-        <strong>{formatShortDate(active.date)}</strong>
-        <span><i className="tp-chart-key is-clicks" />Clicks <b>{numberFormat.format(active.clicks)}</b></span>
-        <span><i className="tp-chart-key is-impressions" />Impressions <b>{numberFormat.format(active.impressions)}</b></span>
+      {active && <div className="tp-chart-tooltip tp-sc-tooltip" style={{ left: `${Math.max(12, Math.min(88, xForIndex(activeIndex) / width * 100))}%`, top: `${Math.max(16, Math.min(88, tooltipY / height * 100))}%` }}>
+        <strong>{hourly ? formatSearchConsoleHour(active.hour) : formatShortDate(active.date)}</strong>
+        {selectedMetrics.map((metric) => <span key={metric.key}><i className={`tp-chart-key is-${metric.className}`} />{metric.label} <b>{searchConsoleMetricValue(metric.key, active[metric.key])}</b></span>)}
       </div>}
     </div>
     <div className="tp-month-labels" style={{ gridTemplateColumns: `repeat(${labelIndexes.length}, minmax(0, 1fr))` }}>
       {labelIndexes.map((index) => {
-        const date = new Date(`${values[index].date}T00:00:00.000Z`)
-        return <span key={values[index].date} className={hover === index ? 'is-active' : ''}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+        const label = hourly
+          ? new Date(values[index].hour).toLocaleTimeString(undefined, { hour: 'numeric' })
+          : new Date(`${values[index].date}T00:00:00.000Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+        return <span key={hourly ? values[index].hour : values[index].date} className={activeIndex === index ? 'is-active' : ''}>{label}</span>
       })}
     </div>
     </div></div>
@@ -765,30 +799,48 @@ function AnalyticsRealtimePanel({ activeUsers, breakdown, minutes: liveMinutes, 
   </section>
 }
 
-function SearchConsolePanel({ searchConsole, daily, startDate, endDate, label }) {
+function SearchConsolePanel({ searchConsole, daily, startDate, endDate, label, dataState }) {
+  const [selectedMetricKeys, setSelectedMetricKeys] = useState(SEARCH_CONSOLE_METRICS.map((metric) => metric.key))
   return <section className="tp-panel tp-panel-sc" aria-label="Google Search performance from Search Console">
     <header className="tp-panel-head">
       <div className="tp-source">
         <span className="tp-source-badge is-sc">GSC</span>
         <div><strong>Google Search</strong><small>How your website shows up in Google results · from Search Console</small></div>
       </div>
-      <span className="tp-period-tag">{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</span>
+      <span className="tp-period-tag">{dataState === 'hourly_all' ? '24 hours · Latest available' : `${label ? `${label} · ` : ''}${formatRange(startDate, endDate)}`}</span>
     </header>
-    <div className="tp-kpis">
-      <Kpi label="Clicks" hint="Visits from Google" value={searchConsole.clicks} />
-      <Kpi label="Impressions" hint="Times shown in Google" value={searchConsole.impressions} />
-      <div className="tp-kpi">
-        <span className="tp-kpi-label">Click rate</span>
-        <strong>{displayNumber(searchConsole.ctr * 100, 2)}%</strong>
-        <div className="tp-kpi-foot"><small>Clicks ÷ impressions</small></div>
-      </div>
-      <div className="tp-kpi">
-        <span className="tp-kpi-label">Average position</span>
-        <strong>{displayNumber(searchConsole.position, 1)}</strong>
-        <div className="tp-kpi-foot"><small>Lower is better</small></div>
-      </div>
+    <div className="tp-sc-metrics" aria-label="Select Search Console chart metrics">
+      {SEARCH_CONSOLE_METRICS.map((metric) => {
+        const selected = selectedMetricKeys.includes(metric.key)
+        const value = metric.key === 'ctr'
+          ? `${displayNumber(searchConsole.ctr * 100, 1)}%`
+          : metric.key === 'position'
+            ? displayNumber(searchConsole.position, 1)
+            : numberFormat.format(searchConsole[metric.key] || 0)
+        return <button
+          key={metric.key}
+          type="button"
+          className={`tp-sc-metric-card is-${metric.className}${selected ? ' is-selected' : ''}`}
+          aria-pressed={selected}
+          onClick={() => setSelectedMetricKeys((current) => selected
+            ? current.filter((key) => key !== metric.key)
+            : [...current, metric.key])}
+        >
+          <span className="tp-sc-metric-label"><i aria-hidden="true">{selected ? '✓' : ''}</i>{metric.label}</span>
+          <strong>{value}</strong>
+          <small>{metric.hint}</small>
+        </button>
+      })}
     </div>
-    {Array.isArray(daily) && <SearchPerformanceChart daily={daily} startDate={startDate} endDate={endDate} />}
+    <p className="tp-sc-chart-hint">Click a metric card to show or hide its line. Hover the chart to see values for selected metrics.</p>
+    {Array.isArray(daily) && <SearchPerformanceChart
+      daily={daily}
+      startDate={startDate}
+      endDate={endDate}
+      dataState={dataState}
+      selectedMetricKeys={selectedMetricKeys}
+    />}
+    {dataState === 'hourly_all' && <small className="tp-hint">Recent hourly data can be incomplete and may change before Google finalizes it.</small>}
   </section>
 }
 
@@ -805,20 +857,29 @@ function isMapped(website) {
   return Boolean(website.traffic?.analyticsPropertyId || website.traffic?.searchConsoleSiteUrl)
 }
 
-function PeriodPicker({ today, ranges, analyticsPreset, searchConsolePreset, onQuick, onPreset, onField, disabled, labelSuffix = '' }) {
+function PeriodPicker({ today, searchConsoleToday, ranges, analyticsPreset, searchConsolePreset, onQuick, onPreset, onField, disabled, labelSuffix = '', hourlySearchConsole = false }) {
   const [showDates, setShowDates] = useState(false)
   const activeQuick = QUICK_PERIODS.find((option) => {
     const ga = presetRange('analytics', option.ga, today)
-    const sc = presetRange('searchConsole', option.sc, today)
+    const sc = presetRange('searchConsole', option.sc, today, searchConsoleToday)
     return Boolean(ga && sc)
       && ga[0] === ranges.analyticsStartDate && ga[1] === ranges.analyticsEndDate
       && sc[0] === ranges.searchConsoleStartDate && sc[1] === ranges.searchConsoleEndDate
   })?.key
   const maxDate = today || undefined
+  const searchConsoleMaxDate = searchConsoleToday || today ? addDays(searchConsoleToday || today, -1) : undefined
   return <div className="tp-period">
     <div className="tp-quick" role="group" aria-label={`Report period${labelSuffix}`}>
-      {QUICK_PERIODS.map((option) => <button key={option.key} type="button" className={activeQuick === option.key ? 'is-active' : ''} aria-pressed={activeQuick === option.key} title={option.hint} onClick={() => onQuick(option.key)} disabled={disabled}>{option.label}</button>)}
-      <button type="button" className={!activeQuick ? 'is-active' : ''} aria-pressed={!activeQuick} onClick={() => setShowDates(true)} disabled={disabled}>Custom</button>
+      {QUICK_PERIODS.map((option) => {
+        const hint = option.key === 'latest' && !hourlySearchConsole
+          ? 'GA4: today. Search Console: latest available day; recent data may be incomplete and can change.'
+          : option.hint
+        const label = hourlySearchConsole
+          ? { latest: '24 hours', '7d': '7 days', '28d': '28 days', '3m': '3 months' }[option.key]
+          : option.label
+        return <button key={option.key} type="button" className={activeQuick === option.key ? 'is-active' : ''} aria-pressed={activeQuick === option.key} title={hint} onClick={() => onQuick(option.key)} disabled={disabled}>{label}</button>
+      })}
+      <button type="button" className={!activeQuick ? 'is-active' : ''} aria-pressed={!activeQuick} onClick={() => setShowDates(true)} disabled={disabled}>More</button>
     </div>
     <button type="button" className="tp-link-btn" aria-expanded={showDates} onClick={() => setShowDates((current) => !current)}>
       <Icon name="calendar" />{showDates ? 'Hide exact dates' : 'Choose exact dates'}
@@ -832,10 +893,10 @@ function PeriodPicker({ today, ranges, analyticsPreset, searchConsolePreset, onQ
       </fieldset>
       <fieldset>
         <legend><b className="tp-source-badge is-sc">GSC</b>Google Search</legend>
-        <RangePresetButtons source="searchConsole" selected={searchConsolePreset} onSelect={(key) => onPreset('searchConsole', key)} disabled={disabled} label={`Google Search date presets${labelSuffix}`} />
-        <label><span>From</span><input type="date" aria-label={`Search Console start date${labelSuffix}`} value={ranges.searchConsoleStartDate} max={maxDate} onChange={(event) => onField('searchConsoleStartDate', event.target.value)} disabled={disabled} /></label>
-        <label><span>To</span><input type="date" aria-label={`Search Console end date${labelSuffix}`} value={ranges.searchConsoleEndDate} min={ranges.searchConsoleStartDate || undefined} max={maxDate} onChange={(event) => onField('searchConsoleEndDate', event.target.value)} disabled={disabled} /></label>
-        <small className="tp-hint">Search Console data can take up to 3 days to appear. Presets end 3 days ago; use Custom to check newer dates if available.</small>
+        <RangePresetButtons source="searchConsole" selected={searchConsolePreset} onSelect={(key) => onPreset('searchConsole', key)} disabled={disabled} label={`Google Search date presets${labelSuffix}`} hourlySearchConsole={hourlySearchConsole} />
+        <label><span>From</span><input type="date" aria-label={`Search Console start date${labelSuffix}`} value={ranges.searchConsoleStartDate} max={searchConsoleMaxDate} onChange={(event) => onField('searchConsoleStartDate', event.target.value)} disabled={disabled} /></label>
+        <label><span>To</span><input type="date" aria-label={`Search Console end date${labelSuffix}`} value={ranges.searchConsoleEndDate} min={ranges.searchConsoleStartDate || undefined} max={searchConsoleMaxDate} onChange={(event) => onField('searchConsoleEndDate', event.target.value)} disabled={disabled} /></label>
+        <small className="tp-hint">Custom Search Console dates end no later than yesterday. Use 24 hours for the latest hourly data; recent values may change.</small>
       </fieldset>
     </div>}
   </div>
@@ -1028,7 +1089,10 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const run = data?.run
   const progress = run?.total ? Math.min(100, Math.round((run.completed / run.total) * 100)) : 0
   const defaultAnalyticsRange = presetRange('analytics', 'today', data?.today)
-  const defaultSearchConsoleRange = presetRange('searchConsole', '24h', data?.today)
+  const defaultSearchConsoleRange = presetRange('searchConsole', '24h', data?.today, data?.searchConsoleToday)
+  const searchConsoleMaxDate = data?.searchConsoleToday || data?.today
+    ? addDays(data?.searchConsoleToday || data.today, -1)
+    : ''
   const bulkRunRanges = {
     analyticsStartDate: bulkRunRangeDrafts.analyticsStartDate ?? defaultAnalyticsRange?.[0] ?? '',
     analyticsEndDate: bulkRunRangeDrafts.analyticsEndDate ?? defaultAnalyticsRange?.[1] ?? '',
@@ -1040,7 +1104,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     && bulkRunRanges.analyticsStartDate <= bulkRunRanges.analyticsEndDate
     && bulkRunRanges.analyticsEndDate <= data.today
     && bulkRunRanges.searchConsoleStartDate <= bulkRunRanges.searchConsoleEndDate
-    && bulkRunRanges.searchConsoleEndDate <= data.today
+    && bulkRunRanges.searchConsoleEndDate <= searchConsoleMaxDate
 
   function changeBulkRunRange(field, value) {
     setBulkRunRangeDrafts((current) => ({ ...current, [field]: value }))
@@ -1053,7 +1117,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       setBulkCustomRanges((current) => ({ ...current, [source]: true }))
       return
     }
-    const range = presetRange(source, presetKey, data?.today)
+    const range = presetRange(source, presetKey, data?.today, data?.searchConsoleToday)
     if (!range) return
     const prefix = source === 'analytics' ? 'analytics' : 'searchConsole'
     setBulkRunRangeDrafts((current) => ({
@@ -1069,7 +1133,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     const draft = reportRangeDrafts[website._id] || {}
     const today = data?.today || ''
     const analyticsDefault = presetRange('analytics', '7d', today) || ['', '']
-    const searchConsoleDefault = presetRange('searchConsole', '24h', today) || ['', '']
+    const searchConsoleDefault = presetRange('searchConsole', '24h', today, data?.searchConsoleToday) || ['', '']
     return {
       analyticsStartDate: draft.analyticsStartDate ?? saved.analyticsStartDate ?? analyticsDefault[0],
       analyticsEndDate: draft.analyticsEndDate ?? saved.analyticsEndDate ?? analyticsDefault[1],
@@ -1098,7 +1162,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       }))
       return
     }
-    const range = presetRange(source, presetKey, data?.today)
+    const range = presetRange(source, presetKey, data?.today, data?.searchConsoleToday)
     if (!range) return
     const prefix = source === 'analytics' ? 'analytics' : 'searchConsole'
     setReportRangeDrafts((current) => ({
@@ -1122,7 +1186,8 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       bulkRunRanges[`${prefix}StartDate`],
       bulkRunRanges[`${prefix}EndDate`],
       data?.today,
-      bulkCustomRanges[source]
+      bulkCustomRanges[source],
+      data?.searchConsoleToday
     )
   }
 
@@ -1134,7 +1199,8 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       ranges[`${prefix}StartDate`],
       ranges[`${prefix}EndDate`],
       data?.today,
-      customSelected
+      customSelected,
+      data?.searchConsoleToday
     )
   }
 
@@ -1147,7 +1213,12 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     try {
       const report = await request(`/traffic/sites/${website._id}/report`, {
         method: 'POST',
-        body: JSON.stringify(ranges)
+        body: JSON.stringify({
+          ...ranges,
+          searchConsoleDataState: getReportRangePreset(website._id, 'searchConsole', ranges) === '24h'
+            ? 'hourly_all'
+            : 'all'
+        })
       })
       setCustomReports((current) => ({ ...current, [website._id]: report }))
       setData((current) => ({
@@ -1324,7 +1395,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const runBlockedReason = run?.status === 'running' ? ''
     : !connected ? 'Connect Google to get started.'
       : mappedCount === 0 ? 'Match at least one website to a Google property first.'
-        : !validBulkRunRanges ? 'Choose valid dates, no later than today.'
+        : !validBulkRunRanges ? 'Choose valid dates; Search Console dates can end no later than yesterday.'
           : ''
 
   function toggleCard(websiteId) {
@@ -1437,6 +1508,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       </div>
       <PeriodPicker
         today={data?.today}
+        searchConsoleToday={data?.searchConsoleToday}
         ranges={bulkRunRanges}
         analyticsPreset={getBulkRangePreset('analytics')}
         searchConsolePreset={getBulkRangePreset('searchConsole')}
@@ -1445,7 +1517,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
         onField={changeBulkRunRange}
         disabled={!data?.today || starting || run?.status === 'running'}
       />
-      {!validBulkRunRanges && <small className="tp-run-range-error">Choose valid dates: the start can’t be after the end, and neither can be in the future.</small>}
+      {!validBulkRunRanges && <small className="tp-run-range-error">Choose valid dates: GA4 can end today; Search Console can end no later than yesterday.</small>}
     </section>
 
     {run?.status === 'running' && <section className="tp-progress" aria-label="Traffic check progress">
@@ -1500,9 +1572,9 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
               const activeUsers = traffic.realtimeActiveUsers ?? traffic.analytics?.realtimeActiveUsers
               const ranges = getReportRanges(website)
               const customReport = customReports[website._id] || traffic.customReport
-              const isValidRange = (from, to) => Boolean(from && to && from <= to && to <= (data?.today || ''))
-              const validReportRanges = isValidRange(ranges.analyticsStartDate, ranges.analyticsEndDate)
-                && isValidRange(ranges.searchConsoleStartDate, ranges.searchConsoleEndDate)
+              const isValidRange = (from, to, maxDate) => Boolean(from && to && from <= to && to <= maxDate)
+              const validReportRanges = isValidRange(ranges.analyticsStartDate, ranges.analyticsEndDate, data?.today || '')
+                && isValidRange(ranges.searchConsoleStartDate, ranges.searchConsoleEndDate, searchConsoleMaxDate)
               const reportBusy = updatingWebsiteId === website._id
               const mapped = isMapped(website)
               const open = isCardOpen(website._id)
@@ -1599,6 +1671,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                       <p className="tp-field-help">Choose a period for this website only.</p>
                       <PeriodPicker
                         today={data?.today}
+                        searchConsoleToday={data?.searchConsoleToday}
                         ranges={ranges}
                         analyticsPreset={getReportRangePreset(website._id, 'analytics', ranges)}
                         searchConsolePreset={getReportRangePreset(website._id, 'searchConsole', ranges)}
@@ -1607,11 +1680,12 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                         onField={(field, value) => changeReportRange(website._id, field, value)}
                         disabled={!connected || reportBusy}
                         labelSuffix={` for ${website.name}`}
+                        hourlySearchConsole
                       />
                       <button className="tp-btn tp-btn-primary tp-btn-block" type="button" onClick={() => updateWebsiteReport(website, ranges)} disabled={!connected || !validReportRanges || !mapped || reportBusy || Boolean(updatingWebsiteId) || busy}>
                         {reportBusy ? <><span className="tp-spin tp-spin-sm" />Getting report…</> : <><Icon name="pulse" />Get this website’s report</>}
                       </button>
-                      {!validReportRanges && <small className="tp-hint is-warn">Choose valid dates, no later than today.</small>}
+                      {!validReportRanges && <small className="tp-hint is-warn">GA4 dates may end today; Search Console dates may end no later than yesterday.</small>}
                       {!mapped && <small className="tp-hint">Match at least one property above to get a report.</small>}
                     </div>
                   </aside>
@@ -1645,6 +1719,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                     {report.searchConsole && <SearchConsolePanel
                       searchConsole={report.searchConsole}
                       daily={report.searchConsoleDaily}
+                      dataState={report.searchConsoleDataState}
                       startDate={report.searchConsoleStartDate}
                       endDate={report.searchConsoleEndDate}
                       label={reportLabel}

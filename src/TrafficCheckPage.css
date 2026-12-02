@@ -346,6 +346,21 @@ html[data-theme='dark'] .tp-filters button.is-active em { background: rgba(0, 0,
 .tp-extra-metrics summary { width: fit-content; color: var(--tp-ga); cursor: pointer; font-size: 13px; font-weight: 600; }
 .tp-extra-metrics .tp-kpis { margin-top: 12px; }
 
+.tp-sc-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tp-sc-metric-card { display: grid; align-content: start; gap: 10px; min-width: 0; min-height: 112px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 5px; background: var(--tp-tile); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, opacity .15s ease; }
+.tp-sc-metric-card:hover { background-color: var(--tp-tile-hover); }
+.tp-sc-metric-card:focus-visible { outline: 2px solid var(--tp-sc); outline-offset: 3px; }
+.tp-sc-metric-card.is-selected { border-color: transparent; color: #fff; }
+.tp-sc-metric-card.is-clicks.is-selected { background: #4285f4; }
+.tp-sc-metric-card.is-impressions.is-selected { background: #673ab7; }
+.tp-sc-metric-card.is-ctr.is-selected { background: #00897b; }
+.tp-sc-metric-card.is-position.is-selected { background: #f29900; color: #241700; }
+.tp-sc-metric-label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; }
+.tp-sc-metric-label i { display: grid; place-items: center; width: 14px; height: 14px; flex: none; border: 1.5px solid currentColor; border-radius: 2px; font-size: 12px; font-style: normal; line-height: 1; }
+.tp-sc-metric-card strong { overflow: hidden; font-size: 29px; font-weight: 500; line-height: 1.05; letter-spacing: -.025em; font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
+.tp-sc-metric-card small { overflow: hidden; color: inherit; font-size: 11px; opacity: .8; text-overflow: ellipsis; white-space: nowrap; }
+.tp-sc-chart-hint { color: var(--muted); font-size: 12.5px; }
+
 /* chart */
 .tp-chart { display: grid; gap: 12px; min-width: 0; padding-top: 6px; }
 .tp-chart-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
@@ -379,6 +394,16 @@ html[data-theme='dark'] .tp-chart-impressions-line { stroke: #a78bfa; }
 .tp-chart-key.is-clicks { background: #3b82f6; }
 .tp-chart-key.is-impressions { background: #7c4dff; }
 html[data-theme='dark'] .tp-chart-key.is-impressions { background: #a78bfa; }
+.tp-chart-key.is-ctr { background: #00897b; }
+.tp-chart-key.is-position { background: #f29900; }
+.tp-sc-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.tp-sc-line.is-clicks, .tp-sc-dot.is-clicks { stroke: #4285f4; }
+.tp-sc-line.is-impressions, .tp-sc-dot.is-impressions { stroke: #673ab7; }
+.tp-sc-line.is-ctr, .tp-sc-dot.is-ctr { stroke: #00897b; }
+.tp-sc-line.is-position, .tp-sc-dot.is-position { stroke: #f29900; }
+.tp-sc-dot { fill: var(--surface); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.tp-chart-empty { padding: 20px; border-radius: 10px; background: var(--tp-tile); color: var(--muted); font-size: 13px; text-align: center; }
+.tp-sc-chart-hint, .tp-panel-sc > .tp-hint { line-height: 1.45; }
 .tp-month-labels { display: grid; gap: 2px; color: var(--muted); font-size: 12px; text-align: center; }
 .tp-month-labels span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .12s ease; }
 .tp-month-labels span.is-active { color: var(--ink); font-weight: 700; }
@@ -454,6 +479,7 @@ html[data-theme='dark'] .tp-chart-key.is-impressions { background: #a78bfa; }
   .tp-hero-note { text-align: left; max-width: none; }
   .tp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tp-sc-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tp-ga-summary-chart .tp-kpi-configurable:not(:last-child) { border-right: 0; }
   .tp-ga-summary-chart .tp-kpi-configurable:nth-child(odd) { border-right: 1px solid var(--line); }
   .tp-ga-summary-chart .tp-kpi-configurable:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
@@ -511,6 +537,9 @@ html[data-theme='dark'] .tp-chart-key.is-impressions { background: #a78bfa; }
   .tp-kpis { gap: 10px; }
   .tp-kpi { padding: 14px; }
   .tp-kpi > strong, .tp-kpi-value-select > strong { font-size: 24px; }
+  .tp-sc-metric-card { min-height: 100px; padding: 12px; }
+  .tp-sc-metric-card strong { font-size: 24px; }
+  .tp-sc-metric-label { font-size: 12px; }
   .tp-breakdowns { grid-template-columns: 1fr; gap: 0; }
   .tp-ga-realtime-bars { gap: 2px; }
 
