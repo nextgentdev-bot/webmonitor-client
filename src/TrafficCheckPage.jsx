@@ -10,6 +10,11 @@ function displayNumber(value, digits = 0) {
   return Number(value).toLocaleString(undefined, { maximumFractionDigits: digits })
 }
 
+function formatCount(value) {
+  const numericValue = Number(value)
+  return numericValue >= 1000 ? compactFormat.format(numericValue) : numberFormat.format(numericValue)
+}
+
 function formatDurationSeconds(value) {
   if (value == null || !Number.isFinite(Number(value))) return '—'
   const totalSeconds = Math.max(0, Math.round(Number(value)))
@@ -206,11 +211,11 @@ function Kpi({ label, value, previous, hint, formatValue }) {
     ? '—'
     : formatValue
       ? formatValue(numericValue)
-      : numericValue >= 100000 ? compactFormat.format(numericValue) : numberFormat.format(numericValue)
+      : formatCount(numericValue)
   const previousValue = previous == null ? null : Number(previous)
   return <div className="tp-kpi">
     <span className="tp-kpi-label">{label}</span>
-    <strong title={hasValue ? formattedValue : 'No data'}>{formattedValue}</strong>
+    <strong title={!hasValue ? 'No data' : !formatValue && numericValue >= 1000 ? numberFormat.format(numericValue) : undefined}>{formattedValue}</strong>
     <div className="tp-kpi-foot">
       {hasValue && <Delta value={numericValue} previous={Number.isFinite(previousValue) ? previousValue : null} />}
       {hint && <small>{hint}</small>}
@@ -438,7 +443,7 @@ function AnalyticsPanel({
     if (value == null || !Number.isFinite(Number(value))) return '—'
     const numericValue = Number(value)
     if (metric.formatValue) return metric.formatValue(numericValue)
-    return numericValue >= 100000 ? compactFormat.format(numericValue) : numberFormat.format(numericValue)
+    return formatCount(numericValue)
   }
 
   return <section className="tp-panel tp-panel-ga" aria-label="Website visitors from GA4">
@@ -484,7 +489,7 @@ function AnalyticsPanel({
               aria-pressed={index === activeMetricSlot}
               onClick={() => setActiveMetricSlot(index)}
             >
-              <strong title={value == null ? 'No data' : undefined}>{formatSelectedValue(metric, value)}</strong>
+              <strong title={value == null ? 'No data' : Number(value) >= 1000 ? numberFormat.format(Number(value)) : undefined}>{formatSelectedValue(metric, value)}</strong>
               <span className="tp-kpi-foot">
                 {value != null && <Delta value={Number(value)} previous={previous == null ? null : Number(previous)} />}
                 {metric.key === 'activeUsers' && <small>Distinct active users in this period</small>}
@@ -816,12 +821,15 @@ function SearchConsolePanel({ searchConsole, daily, startDate, endDate, label, d
           ? `${displayNumber(searchConsole.ctr * 100, 1)}%`
           : metric.key === 'position'
             ? displayNumber(searchConsole.position, 1)
-            : numberFormat.format(searchConsole[metric.key] || 0)
+            : formatCount(searchConsole[metric.key] || 0)
         return <button
           key={metric.key}
           type="button"
           className={`tp-sc-metric-card is-${metric.className}${selected ? ' is-selected' : ''}`}
           aria-pressed={selected}
+          title={metric.key === 'clicks' || metric.key === 'impressions'
+            ? numberFormat.format(searchConsole[metric.key] || 0)
+            : undefined}
           onClick={() => setSelectedMetricKeys((current) => selected
             ? current.filter((key) => key !== metric.key)
             : [...current, metric.key])}
