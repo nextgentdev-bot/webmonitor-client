@@ -1379,11 +1379,12 @@ function App() {
     request('/google-sheets/status')
       .then((status) => {
         setGoogleSheetStatus(status)
-        if (status.spreadsheetUrl) {
-          setGoogleSheetUrl(status.spreadsheetUrl)
-          setGoogleSheetMode('existing')
-          setGoogleSheetSetupOpen(true)
-        }
+        const scope = activeTab === 'traffic-check' ? 'traffic' : 'site'
+        const url = scope === 'traffic' ? status.trafficSpreadsheetUrl : status.spreadsheetUrl
+        setWebsiteDestination(scope)
+        setGoogleSheetUrl(url || '')
+        setGoogleSheetMode(url ? 'existing' : 'new')
+        setGoogleSheetSetupOpen(true)
       })
       .catch((error) => notifyError(error.message))
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1391,14 +1392,14 @@ function App() {
 
   // Keeps "N waiting" and sync problems on the sheet card up to date while results are being written.
   useEffect(() => {
-    if (!token || !googleSheetStatus?.spreadsheetUrl) return undefined
+    if (!token || !(googleSheetStatus?.spreadsheetUrl || googleSheetStatus?.trafficSpreadsheetUrl)) return undefined
     const timer = setInterval(() => {
       if (document.visibilityState === 'hidden') return
       request('/google-sheets/status').then(setGoogleSheetStatus).catch(() => {})
     }, 8000)
     return () => clearInterval(timer)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, googleSheetStatus?.spreadsheetUrl])
+  }, [token, googleSheetStatus?.spreadsheetUrl, googleSheetStatus?.trafficSpreadsheetUrl])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -1977,7 +1978,9 @@ function App() {
           ...current,
           connected: false,
           email: null,
-          spreadsheetUrl: null
+          ...(websiteDestination === 'traffic'
+            ? { trafficSpreadsheetUrl: null }
+            : { spreadsheetUrl: null, domainSpreadsheetUrl: null })
         }))
         setGoogleSheetUrl('')
         setGoogleSheetSetupOpen(false)
@@ -1995,15 +1998,22 @@ function App() {
       const result = await request('/google-sheets/create', {
         method: 'POST',
         body: JSON.stringify({
+          scope: websiteDestination,
           mode: googleSheetMode,
           ...(googleSheetMode === 'existing' ? { spreadsheetUrl: googleSheetUrl } : {})
         })
       })
-      setGoogleSheetStatus((current) => ({ ...current, spreadsheetUrl: result.spreadsheetUrl }))
+      const urlKey = websiteDestination === 'traffic' ? 'trafficSpreadsheetUrl' : 'spreadsheetUrl'
+      setGoogleSheetStatus((current) => ({
+        ...current,
+        [urlKey]: result.spreadsheetUrl,
+        ...(websiteDestination === 'site' ? { domainSpreadsheetUrl: result.domainSpreadsheetUrl || null } : {})
+      }))
       setGoogleSheetUrl(result.spreadsheetUrl)
       setGoogleSheetMode('existing')
       setGoogleSheetSetupOpen(true)
-      notifySuccess(result.created ? 'New results sheet created. New checks will sync automatically.' : 'Results sheet updated. New checks will sync automatically.')
+      const destination = websiteDestination === 'traffic' ? 'Traffic Check' : 'Site Check + Domain & Hosting'
+      notifySuccess(result.created ? `New ${destination} sheet created.` : `${destination} sheet destination updated.`)
     } catch (error) {
       notifyError(error.message)
     } finally {
@@ -2013,7 +2023,7 @@ function App() {
 
   async function copyGoogleSheetUrl() {
     try {
-      await navigator.clipboard.writeText(googleSheetStatus.spreadsheetUrl)
+      await navigator.clipboard.writeText(openSheetUrl || configuredSheetUrl)
       notifySuccess('Google Sheet URL copied.')
     } catch (error) {
       notifyError(error.message || 'Could not copy the Google Sheet URL.')
@@ -2023,11 +2033,16 @@ function App() {
   async function stopGoogleSheetSync() {
     setGoogleSheetBusy(true)
     try {
-      await request('/google-sheets/sync', { method: 'DELETE' })
-      setGoogleSheetStatus((current) => ({ ...current, spreadsheetUrl: null }))
+      await request('/google-sheets/sync', {
+        method: 'DELETE',
+        body: JSON.stringify({ scope: websiteDestination })
+      })
+      setGoogleSheetStatus((current) => websiteDestination === 'traffic'
+        ? { ...current, trafficSpreadsheetUrl: null }
+        : { ...current, spreadsheetUrl: null, domainSpreadsheetUrl: null })
       setGoogleSheetMode('new')
       setGoogleSheetSetupOpen(false)
-      notifySuccess('Sheet sync stopped. Your Google Sheet was not deleted.')
+      notifySuccess(`${websiteDestination === 'traffic' ? 'Traffic Check' : 'Site Check + Domain & Hosting'} sheet sync stopped. Your Google Sheet was not deleted.`)
     } catch (error) {
       notifyError(error.message)
     } finally {
@@ -2059,6 +2074,35 @@ function App() {
   const selectedDomainItems = dashboard.websites.flatMap((website, index) => selectedDomainIdSet.has(website._id) ? [{ website, number: index + 1 }] : [])
   const selectedDomainActiveCount = dashboard.websites.filter((website) => selectedDomainIdSet.has(website._id) && website.active).length
   const selectedDomainPausedCount = dashboard.websites.filter((website) => selectedDomainIdSet.has(website._id) && !website.active).length
+  const configuredSheetUrl = websiteDestination === 'traffic'
+    ? googleSheetStatus?.trafficSpreadsheetUrl || null
+    : googleSheetStatus?.spreadsheetUrl || null
+  const openSheetUrl = websiteDestination === 'traffic'
+    ? configuredSheetUrl
+    : activeTab === 'domain-hosting'
+      ? googleSheetStatus?.domainSpreadsheetUrl || null
+      : configuredSheetUrl
+  const sheetPanelTitle = websiteDestination === 'traffic'
+    ? 'Traffic Check sheet'
+    : 'Site Check + Domain/Hosting sheet'
+  const openSheetLabel = websiteDestination === 'traffic'
+    ? 'Open Traffic Check sheet'
+    : activeTab === 'domain-hosting'
+      ? 'Open Domain & Hosting sheet'
+      : 'Open Site Check + Domain/Hosting sheet'
+  const selectedSheetSyncError = websiteDestination === 'traffic'
+    ? googleSheetStatus?.trafficSyncError
+    : activeTab === 'domain-hosting'
+      ? googleSheetStatus?.domainSyncError
+      : googleSheetStatus?.lastSyncError
+  const selectedSheetPending = websiteDestination === 'site' && activeTab !== 'domain-hosting' ? googleSheetStatus?.pending : 0
+  function selectWebsiteDestination(scope) {
+    setWebsiteDestination(scope)
+    const url = scope === 'traffic' ? googleSheetStatus?.trafficSpreadsheetUrl : googleSheetStatus?.spreadsheetUrl
+    setGoogleSheetUrl(url || '')
+    setGoogleSheetMode(url ? 'existing' : 'new')
+    setGoogleSheetSetupOpen(true)
+  }
   const progressCounts = { checking: nbProgress.processing || 0, queued: nbProgress.queued || 0, waiting: Math.max(0, (nbProgress.pending || 0) - (nbProgress.queued || 0)), paused: pausedCount }
   const progressFilterCount = progressFilter ? progressCounts[progressFilter] : 0
   const progressChips = [
@@ -2408,45 +2452,49 @@ function App() {
           <button className="tools-modal-close" type="button" ref={toolsCloseButtonRef} aria-label="Close add and import sites" onClick={() => setToolsOpen(false)}>×</button>
         </div>
         <nav className="website-destination-tabs" aria-label="Website destination">
-          <button type="button" className={websiteDestination === 'site' ? 'active' : ''} aria-pressed={websiteDestination === 'site'} onClick={() => setWebsiteDestination('site')}>Site Check + Domain/Hosting</button>
-          <button type="button" className={websiteDestination === 'traffic' ? 'active' : ''} aria-pressed={websiteDestination === 'traffic'} onClick={() => setWebsiteDestination('traffic')}>Traffic Check</button>
+          <button type="button" className={websiteDestination === 'site' ? 'active' : ''} aria-pressed={websiteDestination === 'site'} onClick={() => selectWebsiteDestination('site')}>Site Check + Domain/Hosting</button>
+          <button type="button" className={websiteDestination === 'traffic' ? 'active' : ''} aria-pressed={websiteDestination === 'traffic'} onClick={() => selectWebsiteDestination('traffic')}>Traffic Check</button>
         </nav>
         <section className="tool-panel results-sheet-panel">
           <div className="results-sheet-header">
             <span className="results-sheet-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h4" /></svg>
             </span>
-            <div><h2>Results sheet</h2><p className="panel-sub">Save every check to Google Sheets</p></div>
-            {googleSheetStatus?.spreadsheetUrl && <span className={`results-sheet-badge${googleSheetStatus.lastSyncError ? ' is-problem' : googleSheetStatus.pending ? ' is-waiting' : ''}`}><span />{googleSheetStatus.lastSyncError ? 'Sync problem' : googleSheetStatus.pending ? `${googleSheetStatus.pending} waiting` : 'Synced'}</span>}
+            <div><h2>{sheetPanelTitle}</h2><p className="panel-sub">{websiteDestination === 'traffic' ? 'Save Traffic Check reports to their own spreadsheet' : 'Save Site Check and Domain & Hosting data together'}</p></div>
+            {configuredSheetUrl && (activeTab !== 'domain-hosting' || openSheetUrl) && <span className={`results-sheet-badge${selectedSheetSyncError ? ' is-problem' : selectedSheetPending ? ' is-waiting' : ''}`}><span />{selectedSheetSyncError ? 'Sync problem' : selectedSheetPending ? `${selectedSheetPending} waiting` : 'Synced'}</span>}
           </div>
           {!googleSheetStatus ? <p className="muted results-sheet-copy">Checking Google Sheets connection…</p>
             : !googleSheetStatus.configured ? <p className="muted results-sheet-copy">Google Sheets is not configured on the server.</p>
               : !googleSheetStatus.connected ? <>
-                <p className="muted results-sheet-copy">Connect Google to save your website results to a sheet.</p>
+                <p className="muted results-sheet-copy">Connect Google to save {websiteDestination === 'traffic' ? 'Traffic Check reports' : 'Site Check and Domain & Hosting results'} to a sheet.</p>
                 <button className="secondary" type="button" onClick={connectGoogleAccount} disabled={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}Connect Google account</button>
               </> : <>
                 <p className="results-sheet-account">Connected as <strong>{googleSheetStatus.email}</strong></p>
-                {googleSheetStatus.spreadsheetUrl && <>
-                  <a className="results-sheet-open" href={googleSheetStatus.spreadsheetUrl} target="_blank" rel="noreferrer">
-                    <span>Open results sheet</span><span aria-hidden="true">↗</span>
+                {openSheetUrl && <>
+                  <a className="results-sheet-open" href={openSheetUrl} target="_blank" rel="noreferrer">
+                    <span>{openSheetLabel}</span><span aria-hidden="true">↗</span>
                   </a>
+                </>}
+                {websiteDestination === 'site' && activeTab === 'domain-hosting' && configuredSheetUrl && !openSheetUrl && <p className="results-sheet-copy">The Domain & Hosting worksheet appears after the first domain check is saved.</p>}
+                {websiteDestination === 'traffic' && !configuredSheetUrl && <p className="results-sheet-copy">Traffic Check reports use a separate spreadsheet. Create one or choose an existing spreadsheet below.</p>}
+                {configuredSheetUrl && <>
                   <div className="google-sheet-actions">
-                    <button className="google-sheet-link-button" type="button" onClick={copyGoogleSheetUrl}>Copy link</button>
+                    {openSheetUrl && <button className="google-sheet-link-button" type="button" onClick={copyGoogleSheetUrl}>Copy link</button>}
                     <button className="google-sheet-link-button" type="button" onClick={() => {
                       setGoogleSheetMode('new')
                       setGoogleSheetSetupOpen(true)
                     }}>Change destination</button>
-                    {(googleSheetStatus.pending > 0 || googleSheetStatus.lastSyncError) && <button className="google-sheet-link-button" type="button" onClick={syncSheetNow} disabled={googleSheetSyncing} aria-busy={googleSheetSyncing}>{googleSheetSyncing ? 'Syncing…' : 'Sync now'}</button>}
+                    {websiteDestination === 'site' && activeTab === 'site-check' && (googleSheetStatus.pending > 0 || googleSheetStatus.lastSyncError) && <button className="google-sheet-link-button" type="button" onClick={syncSheetNow} disabled={googleSheetSyncing} aria-busy={googleSheetSyncing}>{googleSheetSyncing ? 'Syncing…' : 'Sync now'}</button>}
                   </div>
-                  {googleSheetStatus.lastSyncError && <p className="results-sheet-problem" role="status">Last sync failed: {googleSheetStatus.lastSyncError} It will retry automatically.</p>}
+                  {selectedSheetSyncError && <p className="results-sheet-problem" role="status">{sheetPanelTitle} sync failed: {selectedSheetSyncError}{websiteDestination === 'traffic' ? ' Get a report again to retry.' : activeTab === 'domain-hosting' ? ' Run the domain check again to retry.' : ' It will retry automatically.'}</p>}
                 </>}
-                {(!googleSheetStatus.spreadsheetUrl || googleSheetSetupOpen) && <>
-                  <p className="results-sheet-copy">{googleSheetStatus.spreadsheetUrl ? 'Choose a new destination' : 'Choose where to save results'}</p>
+                {(!configuredSheetUrl || googleSheetSetupOpen) && <>
+                  <p className="results-sheet-copy">{configuredSheetUrl ? 'Choose a new destination' : `Choose where to save ${websiteDestination === 'traffic' ? 'Traffic Check reports' : 'Site Check and Domain & Hosting results'}`}</p>
                   <div className="google-sheet-choices">
                     <button className={googleSheetMode === 'new' ? 'selected' : ''} type="button" onClick={() => setGoogleSheetMode('new')} disabled={googleSheetBusy}>New sheet</button>
                     <button className={googleSheetMode === 'existing' ? 'selected' : ''} type="button" onClick={() => {
                       setGoogleSheetMode('existing')
-                      if (googleSheetStatus.spreadsheetUrl) setGoogleSheetUrl(googleSheetStatus.spreadsheetUrl)
+                      if (configuredSheetUrl) setGoogleSheetUrl(configuredSheetUrl)
                     }} disabled={googleSheetBusy}>Existing sheet</button>
                   </div>
                   <form onSubmit={createGoogleResultsSheet} aria-busy={googleSheetBusy}>
@@ -2455,14 +2503,14 @@ function App() {
                         <input required type="url" aria-label="Existing Google Sheets URL" placeholder="Paste Google Sheets link" value={googleSheetUrl} onChange={(event) => setGoogleSheetUrl(event.target.value)} disabled={googleSheetBusy} />
                         {googleSheetUrl && <button className="google-sheet-url-clear" type="button" aria-label="Clear Google Sheets URL" title="Clear URL" onClick={() => setGoogleSheetUrl('')} disabled={googleSheetBusy}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg></button>}
                       </div>
-                      <small className="muted">Paste a spreadsheet link with edit access. Results go to a separate date-named tab each day; only that day’s results are replaced. Older tabs stay unchanged.</small>
+                      <small className="muted">{websiteDestination === 'traffic' ? 'Paste a different spreadsheet URL for Traffic Check. It will remain separate from Site Check + Domain/Hosting.' : 'Paste a spreadsheet link with edit access. Site Check results and Domain & Hosting reports are kept in this spreadsheet.'}</small>
                     </>}
-                    <button className="secondary" type="submit" disabled={googleSheetBusy || loading || dashboard.websites.length === 0} title={!dashboard.websites.length ? 'Add at least one website first' : undefined} aria-busy={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}{googleSheetBusy ? 'Saving…' : googleSheetMode === 'new' ? 'Create new sheet' : 'Use this sheet'}</button>
-                    {!loading && dashboard.websites.length === 0 && <small className="muted">Add at least one website before saving results to a sheet.</small>}
-                    {googleSheetStatus.spreadsheetUrl && <button className="google-sheet-cancel" type="button" onClick={() => setGoogleSheetSetupOpen(false)} disabled={googleSheetBusy}>Cancel</button>}
+                    <button className="secondary" type="submit" disabled={googleSheetBusy || (websiteDestination === 'site' && (loading || dashboard.websites.length === 0))} title={websiteDestination === 'site' && !dashboard.websites.length ? 'Add at least one website first' : undefined} aria-busy={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}{googleSheetBusy ? 'Saving…' : googleSheetMode === 'new' ? 'Create new sheet' : 'Use this sheet'}</button>
+                    {websiteDestination === 'site' && !loading && dashboard.websites.length === 0 && <small className="muted">Add at least one website before saving Site Check and Domain & Hosting results.</small>}
+                    {configuredSheetUrl && <button className="google-sheet-cancel" type="button" onClick={() => setGoogleSheetSetupOpen(false)} disabled={googleSheetBusy}>Cancel</button>}
                   </form>
                 </>}
-                {googleSheetStatus.spreadsheetUrl && <button className="google-sheet-stop" type="button" onClick={stopGoogleSheetSync} disabled={googleSheetBusy} aria-busy={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}{googleSheetBusy ? 'Please wait...' : 'Stop syncing'}</button>}
+                {configuredSheetUrl && <button className="google-sheet-stop" type="button" onClick={stopGoogleSheetSync} disabled={googleSheetBusy} aria-busy={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}{googleSheetBusy ? 'Please wait...' : 'Stop syncing'}</button>}
               </>}
         </section>
         <section className="tool-panel"><h2>Add a {websiteDestination === 'traffic' ? 'Traffic Check' : 'Site Check + Domain/Hosting'} website</h2><form onSubmit={addWebsite} aria-busy={addingWebsite}><input placeholder="Display name (optional)" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} disabled={addingWebsite} /><input required placeholder="https://example.com" value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} disabled={addingWebsite} /><button className="secondary" type="submit" disabled={addingWebsite} aria-busy={addingWebsite}>{addingWebsite && <span className="button-spinner" aria-hidden="true" />}{addingWebsite ? 'Adding website...' : 'Add website'}</button></form></section>
@@ -2471,7 +2519,7 @@ function App() {
       </aside>
     </div>
     <button className="tools-fab" type="button" aria-label={toolsOpen ? 'Close add and import sites' : 'Open add and import sites'} aria-haspopup="dialog" aria-expanded={toolsOpen} aria-controls="site-tools" onClick={() => {
-      if (!toolsOpen) setWebsiteDestination(activeTab === 'traffic-check' ? 'traffic' : 'site')
+      if (!toolsOpen) selectWebsiteDestination(activeTab === 'traffic-check' ? 'traffic' : 'site')
       setToolsOpen((open) => !open)
     }}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10 18.5h4" /></svg>
@@ -2508,4 +2556,4 @@ function App() {
   </main>
 }
 
-export default App
+export default App;

@@ -1235,6 +1235,9 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
           ? { ...item, traffic: { ...item.traffic, reportRanges: report.reportRanges } }
           : item)
       }))
+      if (report.sheetSyncError) toast.error(`Report loaded, but the Google Sheet could not be updated: ${report.sheetSyncError}`)
+      else if (report.sheetSynced) toast.success('Traffic report updated in Google Sheets.')
+      else toast.error('Report loaded, but no Traffic Check sheet is configured. Choose Traffic Check in Add / import sites and set up its sheet first.')
     } catch (error) {
       toast.error(error.message)
     } finally {
@@ -1699,6 +1702,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                   </aside>
 
                   <div className="tp-results">
+                    {report.sheetSynced && report.trafficSpreadsheetUrl && <a className="tp-btn tp-btn-ghost tp-btn-block" href={report.trafficSpreadsheetUrl} target="_blank" rel="noreferrer">Open this report in Google Sheets ↗</a>}
                     {!hasResults && !errors.length && <div className="tp-results-empty">
                       <Icon name="pulse" />
                       <strong>{mapped ? 'No report yet' : 'Match this website first'}</strong>
