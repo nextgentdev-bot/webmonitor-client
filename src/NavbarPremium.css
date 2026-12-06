@@ -1,0 +1,281 @@
+/* ==========================================================================
+   Web Monitor · Premium navbar
+   Loaded AFTER App.css and SiteCheckPage.css (see import order in App.jsx),
+   so it only restyles: no layout grids or breakpoints are changed.
+   Works on every tab (Site Check, Domain & Hosting, Traffic Check)
+   and in both light and dark themes.
+   ========================================================================== */
+
+.app-shell {
+  --nv-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nv-text: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nv-glass: color-mix(in srgb, var(--surface) 78%, transparent);
+  --nv-border: transparent;
+  --nv-track: color-mix(in srgb, var(--ink) 5%, transparent);
+  --nv-pill: var(--surface);
+  --nv-pill-shadow: none;
+  --nv-grad: linear-gradient(135deg, #3b63f0 0%, #6d4df2 100%);
+  --nv-shadow: none;
+}
+html[data-theme='dark'] .app-shell {
+  --nv-glass: color-mix(in srgb, var(--surface) 72%, transparent);
+  --nv-border: transparent;
+  --nv-track: rgba(255, 255, 255, .045);
+  --nv-pill: rgba(255, 255, 255, .09);
+  --nv-pill-shadow: none;
+  --nv-grad: linear-gradient(135deg, #4a73f2 0%, #8667ef 100%);
+  --nv-shadow: none;
+}
+
+.app-shell :is(.topbar-wrap, .topbar-float, .nb-menu) { font-family: var(--nv-text); }
+
+/* ---- glass container ------------------------------------------------------ */
+.app-shell .topbar-wrap,
+.app-shell .topbar-float {
+  background: var(--nv-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid var(--nv-border);
+  box-shadow: none;
+}
+.app-shell .topbar-float { border-top: 0; }
+
+@media (min-width: 1041px) {
+  /* no gap above the navbar, full-width bar, small corner radius */
+  .app-shell { padding-top: 0; }
+  body:has(.app-shell) { overflow-x: clip; }
+  .app-shell .topbar-wrap {
+    --nv-edge: max(32px, calc((100% - 1800px) / 2 + 32px));
+    left: 0; width: 100vw; margin: 0 0 22px calc(50% - 50vw); transform: none;
+    min-height: 64px; padding: 10px var(--nv-edge);
+    border-width: 0 0 1px; border-radius: 2px;
+    border-color: var(--nv-border);
+    box-shadow: none;
+  }
+  .app-shell .topbar { max-width: 1800px; min-height: 44px; }
+  .app-shell .topbar-float {
+    left: 0; width: 100%; max-width: none; transform: translate3d(0, -100%, 0);
+    min-height: 58px; padding-inline: max(32px, calc((100% - 1800px) / 2 + 32px));
+    border-radius: 2px;
+  }
+  .app-shell .topbar-float.is-visible { transform: translate3d(0, 0, 0); }
+}
+@media (max-width: 1040px) {
+  .app-shell .topbar-wrap {
+    border-width: 0 0 1px; border-radius: 0;
+    border-bottom-color: var(--nv-border);
+    box-shadow: none;
+  }
+  .app-shell .topbar-float { border-radius: 2px; }
+}
+
+/* ---- brand ---------------------------------------------------------------- */
+.app-shell .brand { gap: 13px; }
+.app-shell .brand-mark {
+  position: relative; width: 38px; height: 38px; border-radius: 2px; color: #fff;
+  background: var(--nv-grad);
+  box-shadow: none;
+  transition: transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s ease;
+}
+.app-shell .brand-mark::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(160deg, rgba(255, 255, 255, .28), transparent 46%);
+}
+.app-shell .brand-home-link:hover .brand-mark { transform: translateY(-1px) rotate(-4deg); box-shadow: none; }
+.app-shell .brand-mark svg { width: 21px; height: 21px; stroke-width: 2.1; position: relative; z-index: 1; }
+.app-shell .brand h1 { font-family: var(--nv-display); font-size: 17.5px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
+.app-shell .brand p { margin-top: 1px; font-size: 12px; font-weight: 400; letter-spacing: .005em; color: var(--muted); }
+.app-shell .float-title { font-family: var(--nv-display); font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
+
+/* ---- section navigation: segmented control ------------------------------- */
+.app-shell .top-nav {
+  position: relative; gap: 3px; padding: 4px;
+  background: var(--nv-track);
+  border: 1px solid var(--nv-border);
+  border-radius: 2px;
+  box-shadow: none;
+}
+.app-shell .top-nav a {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 16px; border-radius: 2px;
+  font-family: var(--nv-display); font-size: 13px; font-weight: 500; letter-spacing: -.005em;
+  color: var(--muted); background: transparent; box-shadow: none;
+  transition: color .18s ease, background-color .18s ease, box-shadow .2s ease, transform .18s ease;
+}
+.app-shell .top-nav a svg {
+  flex: none; width: 16px; height: 16px;
+  fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round;
+  opacity: .8; transition: opacity .18s ease, color .18s ease;
+}
+.app-shell .top-nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.app-shell .top-nav a:active { transform: scale(.98); }
+.app-shell .top-nav a.active,
+.app-shell.page-site-check .top-nav a.active {
+  color: var(--ink); background: var(--nv-pill); box-shadow: none;
+}
+.app-shell .top-nav a.active svg { opacity: 1; color: var(--accent); }
+html[data-theme='dark'] .app-shell .top-nav a.active svg { color: #8fb0ff; }
+.app-shell .top-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- right cluster: worker status, theme, sign out ---------------------- */
+.app-shell .top-actions { gap: 8px; }
+.app-shell .live-dot {
+  --live: var(--ok);
+  gap: 8px; margin-right: 4px; padding: 6px 13px 6px 11px;
+  border: 1px solid color-mix(in srgb, var(--live) 28%, transparent);
+  background: color-mix(in srgb, var(--live) 10%, transparent);
+  color: var(--live);
+  font-family: var(--nv-text); font-size: 12px; font-weight: 500; letter-spacing: .01em; text-transform: capitalize;
+}
+.app-shell .live-dot.worker-offline { --live: var(--bad); }
+.app-shell .live-dot .live-label { color: var(--muted); font-weight: 500; }
+.app-shell .live-pulse { width: 7px; height: 7px; box-shadow: none; }
+
+.app-shell .theme-toggle {
+  width: 38px; height: 38px; border-radius: 2px;
+  border: 1px solid var(--nv-border); background: var(--nv-track); color: var(--ink-2);
+  transition: background-color .18s ease, color .18s ease, transform .18s ease, border-color .18s ease;
+}
+.app-shell .theme-toggle:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); transform: translateY(-1px); }
+.app-shell .theme-toggle:active { transform: scale(.96); }
+
+.app-shell .sign-out {
+  min-height: 38px; padding: 0 14px; border-radius: 2px;
+  border: 1px solid var(--nv-border); background: transparent; color: var(--ink-2);
+  font-family: var(--nv-display); font-size: 13px; font-weight: 500;
+  transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+.app-shell .sign-out:hover { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+
+/* ---- floating (scrolled) bar: summary chips ------------------------------ */
+.app-shell .nb-summary { gap: 6px; }
+.app-shell .nb-stat {
+  gap: 7px; padding: 6px 12px;
+  border: 1px solid var(--nv-border); background: var(--nv-track); border-radius: 2px;
+  font-size: 12px; font-weight: 500; color: var(--muted);
+}
+.app-shell .nb-stat strong { font-family: var(--nv-display); font-size: 13px; font-weight: 600; }
+.app-shell .nb-stat i { width: 6px; height: 6px; box-shadow: none; }
+.app-shell .nb-stat:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); border-color: var(--line-strong); }
+.app-shell .nb-stat[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--ink);
+}
+.app-shell .nb-progress { gap: 9px; padding: 6px 12px; border-radius: 2px; }
+.app-shell .nb-progress b { font-family: var(--nv-display); font-weight: 600; color: var(--accent); }
+.app-shell .nb-bar { width: 72px; height: 6px; background: var(--nv-track); box-shadow: none; }
+.app-shell .nb-bar i { background: var(--nv-grad); box-shadow: none; }
+.app-shell .topbar-float > .top-nav a { padding: 7px 13px; }
+
+/* ---- burger + compact chips ----------------------------------------------- */
+.app-shell .nb-burger {
+  border-radius: 2px; border: 1px solid var(--nv-border); background: var(--nv-track); color: var(--ink);
+  transition: background-color .18s ease, transform .18s ease;
+}
+.app-shell .nb-burger:active { transform: scale(.94); }
+.app-shell .nb-chip { border-color: var(--nv-border); background: var(--nv-track); font-family: var(--nv-display); font-weight: 600; }
+
+/* ---- mobile menu ---------------------------------------------------------- */
+@media (max-width: 1040px) {
+  .app-shell .nb-backdrop { background: color-mix(in srgb, var(--overlay) 100%, transparent); backdrop-filter: blur(6px); }
+  .app-shell .nb-menu {
+    border-radius: 2px; padding: 16px 10px 16px 16px; gap: 16px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+    border: 1px solid var(--nv-border);
+    box-shadow: none;
+  }
+  .app-shell .nb-menu .top-nav { padding: 4px; border-radius: 2px; background: var(--nv-track); }
+  .app-shell .nb-menu .top-nav a { flex-direction: column; gap: 5px; padding: 10px 4px 9px; border-radius: 2px; font-size: 11.5px; }
+  .app-shell .nb-menu .top-nav a svg { width: 18px; height: 18px; }
+  .app-shell .nb-menu-head { font-family: var(--nv-display); font-size: 10.5px; letter-spacing: .1em; }
+  .app-shell .nb-menu-grid { border-radius: 2px; border-color: var(--nv-border); background: var(--nv-border); }
+  .app-shell .nb-tile { background: color-mix(in srgb, var(--surface) 96%, transparent); }
+  .app-shell .nb-tile strong { font-family: var(--nv-display); font-weight: 600; }
+  .app-shell .nb-menu-progress { border-radius: 2px; border-color: var(--nv-border); background: var(--nv-track); }
+  .app-shell .nb-menu-progress-top b { font-family: var(--nv-display); font-weight: 600; }
+  .app-shell .nb-menu-progress .nb-bar { width: 100%; height: 7px; border-radius: 2px; }
+  .app-shell .nb-menu-progress .nb-bar i { border-radius: 2px; }
+  .app-shell .nb-menu-chips .progress-chip { border-radius: 2px; }
+  .app-shell .nb-menu-run {
+    min-height: 46px; border-radius: 2px; background: var(--nv-grad); color: #fff;
+    font-family: var(--nv-display); font-weight: 600;
+    box-shadow: none;
+  }
+  .app-shell .nb-menu-run:hover:not(:disabled) { background: var(--nv-grad); filter: brightness(1.07); }
+  .app-shell .nb-menu-btn { border-radius: 2px; font-family: var(--nv-display); font-weight: 500; border-color: var(--nv-border); background: var(--nv-track); }
+}
+
+@media (max-width: 480px) {
+  .app-shell .brand-mark { width: 34px; height: 34px; border-radius: 2px; }
+  .app-shell .brand h1 { font-size: 16.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .brand-mark, .app-shell .top-nav a, .app-shell .theme-toggle { transition: none; }
+  .app-shell .brand-home-link:hover .brand-mark, .app-shell .theme-toggle:hover { transform: none; }
+}
+
+/* borderless controls keep a soft fill so they still read as buttons */
+.app-shell .sign-out { background: var(--nv-track); }
+.app-shell .sign-out:hover { background: var(--bad-bg); }
+
+/* ==========================================================================
+   Soft radius scale  (cards 16 · buttons 10 · tiles 12 · chips/status = pill)
+   ========================================================================== */
+.app-shell .brand-mark { border-radius: 11px; }
+.app-shell .top-nav { border-radius: 12px; }
+.app-shell .top-nav a { border-radius: 9px; }
+.app-shell .live-dot,
+.app-shell .nb-stat,
+.app-shell .nb-progress,
+.app-shell .nb-bar,
+.app-shell .nb-bar i { border-radius: 99px; }
+.app-shell .theme-toggle,
+.app-shell .sign-out,
+.app-shell .nb-burger { border-radius: 10px; }
+.app-shell .nb-chip { border-radius: 8px; }
+@media (min-width: 1041px) {
+  .app-shell .topbar-wrap,
+  .app-shell .topbar-float { border-radius: 0 0 14px 14px; }
+}
+@media (max-width: 1040px) {
+  .app-shell .topbar-float { border-radius: 0 0 14px 14px; }
+  .app-shell .nb-menu { border-radius: 18px; }
+  .app-shell .nb-menu .top-nav { border-radius: 12px; }
+  .app-shell .nb-menu .top-nav a { border-radius: 9px; }
+  .app-shell .nb-menu-grid,
+  .app-shell .nb-menu-progress { border-radius: 12px; }
+  .app-shell .nb-menu-progress .nb-bar,
+  .app-shell .nb-menu-progress .nb-bar i { border-radius: 99px; }
+  .app-shell .nb-menu-chips .progress-chip { border-radius: 99px; }
+  .app-shell .nb-menu-run { border-radius: 12px; }
+  .app-shell .nb-menu-btn { border-radius: 10px; }
+}
+
+/* floating bar: more opaque so content scrolling underneath doesn't show through */
+.app-shell .topbar-float { background: color-mix(in srgb, var(--surface) 93%, transparent); }
+
+/* ==========================================================================
+   Navbar: square bottom edge + its own gradient (light & dark)
+   ========================================================================== */
+.app-shell {
+  --nv-bar-bg: linear-gradient(100deg, #ffffff 0%, #f0f3ff 42%, #ebe7ff 74%, #e3f1fd 100%);
+}
+html[data-theme='dark'] .app-shell {
+  --nv-bar-bg: linear-gradient(100deg, #0c1124 0%, #121735 46%, #17133a 74%, #0a2038 100%);
+}
+.app-shell .topbar-wrap,
+.app-shell .topbar-float {
+  border-radius: 0;
+  background: var(--nv-bar-bg);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+@media (min-width: 1041px) {
+  .app-shell .topbar-wrap,
+  .app-shell .topbar-float { border-radius: 0; }
+}
+@media (max-width: 1040px) {
+  .app-shell .topbar-wrap,
+  .app-shell .topbar-float { border-radius: 0; }
+}

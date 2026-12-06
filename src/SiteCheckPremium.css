@@ -1,0 +1,676 @@
+/* ==========================================================================
+   Web Monitor · Site Check · Premium redesign
+   Scoped to .page-site-check. Import AFTER App.css and SiteCheckPage.css.
+   Philosophy: calm, precise, data-first. No looping animations on idle UI,
+   one accent gradient, generous spacing, strong type hierarchy.
+   Only visual properties are changed; the existing grids and responsive
+   layouts (App.css / SiteCheckPage.css) keep working unchanged.
+   ========================================================================== */
+
+.page-site-check {
+  --pc-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pc-text: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pc-grad: linear-gradient(135deg, #3b63f0 0%, #6d4df2 100%);
+  --pc-grad-ok: linear-gradient(90deg, #10b981 0%, #2dd4bf 100%);
+  --pc-grad-bad: linear-gradient(90deg, #f43f5e 0%, #ef4444 100%);
+  --pc-glow: 99, 102, 241;
+  --pc-border: transparent;
+  --pc-line: color-mix(in srgb, var(--ink) 8%, transparent);
+  --pc-tile: color-mix(in srgb, var(--ink) 3.2%, var(--surface));
+  --pc-tile-2: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  --pc-card: none;
+  --pc-radius: 2px;
+}
+html[data-theme='dark'] .page-site-check {
+  --pc-grad: linear-gradient(135deg, #4a73f2 0%, #8667ef 100%);
+  --pc-grad-ok: linear-gradient(90deg, #34d399 0%, #22d3ee 100%);
+  --pc-glow: 124, 92, 246;
+  --pc-border: transparent;
+  --pc-line: rgba(255, 255, 255, .08);
+  --pc-tile: rgba(255, 255, 255, .03);
+  --pc-tile-2: rgba(255, 255, 255, .06);
+  --pc-card: none;
+}
+
+/* ---- page backdrop: quiet, with a faint accent glow at the top ------------ */
+body:has(.page-site-check) {
+  background:
+    radial-gradient(1100px 420px at 50% -120px, rgba(79, 99, 240, .10), transparent 70%),
+    linear-gradient(180deg, #f5f7fb 0%, #eceff6 100%);
+  background-attachment: fixed;
+}
+html[data-theme='dark'] body:has(.page-site-check) {
+  background:
+    radial-gradient(1100px 460px at 50% -140px, rgba(92, 104, 245, .22), transparent 70%),
+    linear-gradient(180deg, #0b1020 0%, #070a13 100%);
+  background-attachment: fixed;
+}
+
+/* ---- typography ------------------------------------------------------------ */
+.page-site-check :is(.sc-overview, .results-report, .section-heading, .website-actions, .site-list, .progress-filter-banner) {
+  font-family: var(--pc-text);
+  --font-ui: var(--pc-text);
+  --font-data: var(--pc-text);
+}
+
+/* ==========================================================================
+   Overview card
+   ========================================================================== */
+.page-site-check .sc-overview {
+  border: 1px solid var(--pc-border);
+  border-radius: 2px;
+  background:
+    radial-gradient(620px 180px at 0% 0%, rgba(var(--pc-glow), .08), transparent 70%),
+    radial-gradient(520px 160px at 100% 0%, rgba(34, 211, 238, .06), transparent 70%),
+    var(--surface);
+  box-shadow: none;
+  margin-bottom: 18px;
+}
+/* static hairline instead of a looping animated bar */
+.page-site-check .sc-overview::before {
+  inset: 0 28px auto; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent 0%, #3b63f0 18%, #7b5cf2 62%, transparent 100%);
+  background-size: auto; animation: none; box-shadow: none; opacity: .9;
+}
+.page-site-check .sc-ov-top { padding: 22px 24px 20px; gap: 28px; }
+
+/* title block */
+.page-site-check .sc-ov-title { gap: 14px; }
+.page-site-check .sc-ov-icon {
+  width: 46px; height: 46px; border-radius: 2px; background: var(--pc-grad);
+  box-shadow: none;
+}
+.page-site-check .sc-ov-icon::after { display: none; }
+.page-site-check .sc-ov-icon svg { width: 22px; height: 22px; stroke-width: 2.1; }
+.page-site-check .sc-ov-icon svg path { animation: none; stroke-dasharray: none; }
+.page-site-check .sc-ov-title h2 {
+  font-family: var(--pc-display); font-size: 23px; font-weight: 600; letter-spacing: -.035em; line-height: 1.15;
+  background: none; -webkit-text-fill-color: currentColor; color: var(--ink);
+}
+.page-site-check .sc-guide-toggle {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; padding: 3px 10px 3px 8px;
+  border-radius: 2px; background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent); font-family: var(--pc-text); font-size: 12px; font-weight: 500; letter-spacing: .005em;
+  transition: background-color .18s ease;
+}
+.page-site-check .sc-guide-toggle::before {
+  content: '?'; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent); color: var(--surface); font-size: 9.5px; font-weight: 600; line-height: 1;
+}
+.page-site-check .sc-guide-toggle[aria-expanded='true']::before { content: '×'; font-size: 12px; }
+.page-site-check .sc-guide-toggle:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); text-decoration: none; }
+
+/* ---- KPI tiles ------------------------------------------------------------- */
+.page-site-check .sc-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  width: 100%; max-width: 560px; justify-self: center; padding: 0; border: 0;
+}
+.page-site-check .sc-kpis > :nth-child(n) {
+  position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 7px;
+  min-width: 0; padding: 12px 14px 13px;
+  border: 1px solid var(--pc-border); border-left: 1px solid var(--pc-border); border-radius: 2px;
+  background: var(--pc-tile); text-align: left; animation: none;
+  transition: background-color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.page-site-check .sc-kpis strong {
+  font-family: var(--pc-display); font-size: 26px; font-weight: 600; line-height: 1; letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.page-site-check .sc-kpis .ok strong {
+  background: none; -webkit-text-fill-color: currentColor; color: var(--ok);
+}
+.page-site-check .sc-kpis span {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--pc-text); font-size: 10.5px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; color: var(--muted);
+}
+.page-site-check .sc-kpis .ok span::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--seg-ok);
+  box-shadow: none;
+}
+.page-site-check .sc-kpis .sc-kpi-btn:hover {
+  background: var(--pc-tile-2); border-color: var(--line-strong); transform: translateY(-1px);
+}
+.page-site-check .sc-kpis .sc-kpi-btn[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* ---- primary actions ------------------------------------------------------- */
+.page-site-check .sc-ov-actions .run-button {
+  min-height: 46px; padding-inline: 24px; border-radius: 2px; overflow: hidden;
+  background: var(--pc-grad); background-size: auto; color: #fff;
+  font-family: var(--pc-display); font-size: 14px; font-weight: 600; letter-spacing: .005em;
+  box-shadow: none;
+  transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
+}
+.page-site-check .sc-ov-actions .run-button::after { display: none; animation: none; }
+.page-site-check .sc-ov-actions .run-button:hover:not(:disabled) {
+  background: var(--pc-grad); background-size: auto; filter: brightness(1.08); transform: translateY(-1px);
+  box-shadow: none;
+}
+.page-site-check .sc-ov-actions .run-button:active:not(:disabled) { transform: translateY(0); filter: none; }
+.page-site-check .sc-ov-actions .run-button:disabled { opacity: .6; box-shadow: none; }
+.page-site-check .sc-ov-actions .cancel-button {
+  min-height: 46px; border-radius: 2px; background: transparent;
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); color: var(--bad);
+  font-family: var(--pc-display); font-weight: 600; font-size: 13.5px;
+}
+.page-site-check .sc-ov-actions .cancel-button:hover:not(:disabled) { background: var(--bad-bg); }
+
+/* ---- run progress strip ---------------------------------------------------- */
+.page-site-check .sc-overview > .run-progress {
+  padding: 14px 24px 16px;
+  background: var(--pc-tile);
+  border-top: 1px solid var(--pc-line);
+}
+.page-site-check .progress-heading { gap: 14px; }
+.page-site-check .progress-heading strong { font-family: var(--pc-display); font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.page-site-check .progress-heading > span { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.page-site-check .progress-heading > b {
+  font-family: var(--pc-display); font-size: 15px; font-weight: 600; letter-spacing: -.02em;
+  background: none; -webkit-text-fill-color: currentColor; color: var(--accent);
+}
+.page-site-check .progress-breakdown { font-size: 12.5px; }
+.page-site-check .progress-chip { padding: 3px 9px; border-radius: 2px; font-weight: 500; }
+.page-site-check .progress-chip.active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.page-site-check .progress-track {
+  height: 8px; margin-top: 11px; border-radius: 2px;
+  background: var(--pc-tile-2); box-shadow: none;
+}
+.page-site-check .progress-track span {
+  background: var(--pc-grad); background-size: auto; animation: none;
+  box-shadow: none;
+  transition: width .7s cubic-bezier(.2, .8, .2, 1), background .3s ease;
+}
+.page-site-check .progress-track span::after { display: none; }
+.page-site-check .progress-track[aria-valuenow='100'] span { background: var(--pc-grad-ok); box-shadow: none; }
+.page-site-check .paused-check-progress-popover {
+  border: 1px solid var(--pc-border); border-radius: 2px; box-shadow: none;
+}
+.page-site-check .sc-overview .priority-note { border-radius: 2px; font-size: 12.5px; }
+
+/* ---- reading guide -------------------------------------------------------- */
+.page-site-check .sc-guide { padding: 14px 24px 16px; border-top: 1px solid var(--pc-line); background: var(--pc-tile); }
+.page-site-check .sc-guide-title { font-family: var(--pc-display); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.page-site-check .sc-guide li { font-size: 13px; }
+.page-site-check .sc-guide li b { width: 20px; height: 20px; border-radius: 2px; background: var(--surface); box-shadow: none; color: var(--ink-2); font-weight: 600; }
+
+/* ==========================================================================
+   Results filter bar
+   ========================================================================== */
+.page-site-check .sc-overview > .results-report { border-top: 1px solid var(--pc-line); background: transparent; }
+.page-site-check .sc-overview > .results-report .sc-res-bar { padding: 14px 24px; gap: 12px 18px; }
+.page-site-check .sc-res-bar h2 { font-family: var(--pc-display); font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
+.page-site-check .results-summary { gap: 8px; }
+.page-site-check .results-summary > button {
+  padding: 7px 13px 7px 12px; border-radius: 2px; font-family: var(--pc-text); animation: none;
+  background: var(--surface); box-shadow: none;
+  transition: background-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.page-site-check .results-summary > button:hover { transform: none; background: var(--pc-tile-2); box-shadow: none; }
+.page-site-check .results-summary > button.active {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.page-site-check .results-summary > button i { width: 7px; height: 7px; animation: none !important; }
+.page-site-check .results-summary > button[data-kind='healthy'] i { background: var(--seg-ok); box-shadow: none; }
+.page-site-check .results-summary > button[data-kind='issues'] i { background: var(--seg-bad); box-shadow: none; }
+.page-site-check .results-summary span { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.page-site-check .results-summary > button.active span { color: var(--ink); }
+.page-site-check .results-summary > button strong {
+  min-width: 22px; padding: 1px 8px; border-radius: 2px; font-family: var(--pc-display); font-size: 12px; font-weight: 600;
+  background: var(--pc-tile-2); color: var(--ink);
+}
+.page-site-check .results-summary > button[data-kind='issues'].has-issues strong { background: var(--bad-bg); color: var(--bad); }
+.page-site-check .issue-filter-control select {
+  min-height: 38px; padding: 6px 34px 6px 14px; border-radius: 2px; font-size: 13px; font-weight: 500;
+  background-color: var(--surface); border: 1px solid var(--pc-border); box-shadow: none;
+}
+.page-site-check .issue-filter-control select:hover { border-color: var(--line-strong); }
+
+/* fleet bar: rounded, segmented health strip */
+.page-site-check .sc-overview > .results-report .fleet-bar {
+  display: flex; gap: 3px; height: 6px; margin: 0 24px 18px; overflow: hidden;
+  border-radius: 2px; background: var(--pc-tile-2);
+}
+.page-site-check .sc-overview > .results-report .fleet-bar span,
+.page-site-check .sc-overview > .results-report .fleet-bar span:first-child,
+.page-site-check .sc-overview > .results-report .fleet-bar span:last-child { border-radius: 2px; animation: none; }
+.page-site-check .fleet-bar .ok { background: var(--pc-grad-ok); }
+.page-site-check .fleet-bar .bad { background: var(--pc-grad-bad); }
+.page-site-check .fleet-bar .none { background: color-mix(in srgb, var(--seg-skip) 55%, transparent); }
+
+/* ==========================================================================
+   Website list
+   ========================================================================== */
+.page-site-check .section-heading { margin-bottom: 14px; align-items: center; }
+.page-site-check .section-heading h2 { font-family: var(--pc-display); font-size: 19px; font-weight: 600; letter-spacing: -.03em; }
+.page-site-check .search-field .search {
+  min-height: 42px; border-radius: 2px; font-size: 13.5px; font-family: var(--pc-text);
+  border: 1px solid var(--pc-border); background-color: var(--surface);
+  box-shadow: none;
+}
+.page-site-check .search-field .search:hover { border-color: var(--line-strong); }
+.page-site-check .search-field .search:focus { border-color: var(--accent); box-shadow: var(--ring); }
+
+.page-site-check .website-actions {
+  padding: 12px 22px; border: 1px solid var(--pc-border); border-bottom: 1px solid var(--pc-line);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+  box-shadow: none;
+}
+.page-site-check .select-all-control { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.page-site-check .delete-button {
+  padding: 7px 15px; border-radius: 2px; font-size: 13px; font-weight: 500;
+  background: var(--surface); border: 1px solid var(--pc-border);
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+.page-site-check .delete-button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+
+.page-site-check .site-list {
+  border: 1px solid var(--pc-border); border-top: 0;
+  border-radius: 2px; box-shadow: none;
+}
+.page-site-check .site-entry { border-bottom: 1px solid var(--pc-line); transition: background-color .16s ease; }
+.page-site-check .site-entry:hover { background: color-mix(in srgb, var(--accent) 3.2%, var(--surface)); }
+.page-site-check .site-entry.has-issues { background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 5%, transparent), transparent 38%); }
+.page-site-check .site-entry.has-issues::before {
+  inset: 14px auto 14px 0; width: 3px; border-radius: 2px; background: var(--pc-grad-bad);
+}
+@media (min-width: 761px) {
+  .page-site-check .site-row { padding: 16px 18px 16px 24px; }
+}
+
+.page-site-check .site-number {
+  width: 28px; height: 28px; border-radius: 2px; background: var(--pc-tile-2);
+  color: var(--muted); font-family: var(--pc-display); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.page-site-check .site-info strong { font-family: var(--pc-display); font-size: 14.5px; font-weight: 600; letter-spacing: -.015em; color: var(--ink); }
+.page-site-check .site-info a { margin-top: 2px; font-family: var(--pc-text); font-size: 12.5px; color: var(--muted); }
+.page-site-check .site-info a:hover { color: var(--accent); }
+
+/* status badge */
+.page-site-check .badge {
+  padding: 4px 12px 4px 10px; font-family: var(--pc-text); font-size: 12px; font-weight: 500; letter-spacing: .01em;
+  box-shadow: none;
+}
+.page-site-check .badge::before { width: 6px; height: 6px; }
+
+/* five-bar health strip */
+.page-site-check .check-strip { gap: 3px; width: 88px; }
+.page-site-check .strip-segment { height: 8px; border-radius: 2px; }
+.page-site-check .strip-segment.ok { background: linear-gradient(180deg, #34d399, #10b981); }
+.page-site-check .strip-segment.bad { background: linear-gradient(180deg, #f87171, #ef4444); }
+.page-site-check .strip-segment.warn { background: linear-gradient(180deg, #fbbf24, #f59e0b); }
+
+.page-site-check .issue-count:not([aria-hidden]) { padding: 3px 11px; border-radius: 2px; font-size: 12px; font-weight: 500; box-shadow: none; }
+.page-site-check .issue-count.neutral { box-shadow: none; font-weight: 500; }
+
+.page-site-check .details-button {
+  padding: 7px 14px; border-radius: 2px; font-family: var(--pc-text); font-size: 12.5px; font-weight: 500;
+  background: var(--surface); box-shadow: none;
+}
+.page-site-check .details-button:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.page-site-check .details-button[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface)); color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.page-site-check .site-menu-trigger { border-radius: 2px; transition: background-color .16s ease; }
+.page-site-check .site-menu-trigger:hover:not(:disabled) { background: var(--pc-tile-2); }
+
+/* per-row live progress */
+.page-site-check .site-progress-track { height: 5px; background: var(--pc-tile-2); }
+.page-site-check .site-progress-track span { background-color: transparent; background-image: var(--pc-grad); }
+
+/* expanded details */
+.page-site-check .check-details {
+  margin: 0 18px 18px; padding: 20px; border: 1px solid var(--pc-border); border-radius: 2px; background: var(--pc-tile);
+}
+.page-site-check .check-result {
+  padding: 14px 16px; border: 1px solid var(--pc-border); border-radius: 2px; background: var(--surface);
+  box-shadow: none;
+}
+.page-site-check .check-result-heading strong { font-family: var(--pc-display); font-weight: 600; letter-spacing: -.01em; }
+.page-site-check .result-status { padding: 3px 11px; font-weight: 500; letter-spacing: .01em; }
+.page-site-check .issue-list, .page-site-check .pause-reason-card { border-radius: 2px; }
+.page-site-check .issue-list > strong { font-family: var(--pc-display); font-weight: 600; }
+
+/* ==========================================================================
+   Responsive: keep every existing mobile layout, just refine the tiles
+   ========================================================================== */
+@media (max-width: 1100px) {
+  .page-site-check .sc-ov-top { padding: 20px 20px 18px; }
+  .page-site-check .sc-kpis { max-width: none; justify-self: stretch; padding-top: 0; border-top: 0; }
+}
+@media (max-width: 760px) {
+  .page-site-check .sc-overview { border-radius: 0; margin-bottom: 14px; }
+  .page-site-check .sc-ov-top { padding: 18px 14px 16px; gap: 16px; }
+  .page-site-check .sc-ov-icon { width: 42px; height: 42px; border-radius: 2px; }
+  .page-site-check .sc-ov-title h2 { font-size: 20px; }
+  .page-site-check .sc-kpis { gap: 7px; }
+  .page-site-check .sc-kpis > :nth-child(n) { align-items: flex-start; justify-items: stretch; gap: 6px; padding: 10px 9px 11px; text-align: left; }
+  .page-site-check .sc-kpis strong { font-size: 21px; }
+  .page-site-check .sc-kpis span { font-size: 9.5px; letter-spacing: .06em; }
+  .page-site-check .sc-kpis .ok span::before { display: none; }
+  .page-site-check .sc-ov-actions .run-button { min-height: 48px; }
+  .page-site-check .sc-overview > .run-progress { padding: 14px 14px 16px; }
+  .page-site-check .sc-overview > .results-report .sc-res-bar { padding: 14px; }
+  .page-site-check .sc-overview > .results-report .fleet-bar { margin: 0 14px 16px; }
+  .page-site-check .sc-guide { padding: 14px; }
+  .page-site-check .website-actions { padding: 12px 14px; border-radius: 2px; }
+  .page-site-check .site-list { border-radius: 2px; }
+  .page-site-check .check-details { margin: 0 10px 14px; padding: 14px; }
+}
+@media (max-width: 380px) {
+  .page-site-check .sc-kpis strong { font-size: 19px; }
+  .page-site-check .sc-kpis span { font-size: 9px; letter-spacing: .03em; }
+  .page-site-check .sc-kpis > :nth-child(n) { padding: 9px 7px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-site-check .sc-kpis > :nth-child(n),
+  .page-site-check .sc-ov-actions .run-button,
+  .page-site-check .progress-track span,
+  .page-site-check .site-entry { transition: none; }
+  .page-site-check .sc-kpis .sc-kpi-btn:hover,
+  .page-site-check .sc-ov-actions .run-button:hover:not(:disabled) { transform: none; }
+}
+
+/* ==========================================================================
+   Cleaner progress + health display (no duplicated bars)
+   - Run progress bar only shows while a run is in progress; once it reaches
+     100% the strip collapses to a single clean status line.
+   - The health (fleet) bar now lives inside the Results row, between the
+     filter pills and the issue dropdown.
+   ========================================================================== */
+.page-site-check .progress-track[aria-valuenow='100'] { display: none; }
+.page-site-check .sc-overview > .run-progress:has(.progress-track[aria-valuenow='100']) { padding-block: 13px; }
+.page-site-check .progress-track { height: 6px; margin-top: 10px; }
+
+.page-site-check .sc-overview > .results-report .sc-res-bar { flex-wrap: nowrap; align-items: center; padding: 14px 24px; }
+.page-site-check .sc-overview > .results-report .sc-res-bar .fleet-bar {
+  order: 0; flex: 1 1 160px; min-width: 120px; height: 8px; margin: 0 6px;
+  border-radius: 2px; background: var(--pc-tile-2);
+  box-shadow: none;
+}
+.page-site-check .sc-overview > .results-report .sc-res-bar .issue-filter-control { margin-left: 0; flex: none; }
+.page-site-check .sc-overview > .results-report .sc-res-bar .results-summary { flex: none; }
+
+@media (max-width: 1100px) {
+  .page-site-check .sc-overview > .results-report .sc-res-bar { flex-wrap: wrap; }
+  .page-site-check .sc-overview > .results-report .sc-res-bar .fleet-bar { order: 5; flex: 1 1 100%; margin: 2px 0 0; }
+}
+@media (max-width: 760px) {
+  .page-site-check .sc-overview > .results-report .sc-res-bar { flex-wrap: wrap; padding: 14px; }
+  .page-site-check .sc-overview > .results-report .sc-res-bar .fleet-bar { order: 5; flex: 1 1 100%; width: 100%; margin: 0; }
+}
+
+/* lighter text for rows (names stay readable, secondary text softer) */
+.page-site-check .site-info a, .page-site-check .select-all-control { font-weight: 400; }
+
+/* borderless controls keep a soft fill so they still read as buttons */
+.page-site-check .details-button,
+.page-site-check .results-summary > button,
+.page-site-check .issue-filter-control select,
+.page-site-check .delete-button,
+.page-site-check .search-field .search { background-color: var(--pc-tile-2); }
+.page-site-check .details-button:hover,
+.page-site-check .results-summary > button:hover { background-color: color-mix(in srgb, var(--ink) 10%, var(--surface)); }
+.page-site-check .results-summary > button.active { background-color: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+
+/* ==========================================================================
+   Soft radius scale  (cards 16 · tiles 12 · buttons 10 · chips/status = pill)
+   ========================================================================== */
+.page-site-check { --pc-radius: 16px; }
+.page-site-check .sc-overview { border-radius: 16px; }
+.page-site-check .sc-ov-icon { border-radius: 12px; }
+.page-site-check .sc-kpis > :nth-child(n) { border-radius: 12px; }
+.page-site-check .sc-ov-actions .run-button,
+.page-site-check .sc-ov-actions .cancel-button { border-radius: 12px; }
+.page-site-check .sc-guide-toggle,
+.page-site-check .progress-chip,
+.page-site-check .results-summary > button,
+.page-site-check .results-summary > button strong,
+.page-site-check .badge,
+.page-site-check .result-status,
+.page-site-check .issue-count:not([aria-hidden]),
+.page-site-check .strip-segment,
+.page-site-check .progress-track,
+.page-site-check .progress-track span { border-radius: 99px; }
+.page-site-check .sc-overview > .results-report .fleet-bar,
+.page-site-check .sc-overview > .results-report .fleet-bar span,
+.page-site-check .sc-overview > .results-report .fleet-bar span:first-child,
+.page-site-check .sc-overview > .results-report .fleet-bar span:last-child { border-radius: 99px; }
+.page-site-check .sc-guide li b { border-radius: 7px; }
+.page-site-check .issue-filter-control select,
+.page-site-check .search-field .search,
+.page-site-check .delete-button,
+.page-site-check .details-button { border-radius: 10px; }
+.page-site-check .site-number { border-radius: 8px; }
+.page-site-check .site-menu-trigger { border-radius: 10px; }
+.page-site-check .website-actions { border-radius: 16px 16px 0 0; }
+.page-site-check .site-list { border-radius: 0 0 16px 16px; }
+.page-site-check .site-entry.has-issues::before { border-radius: 0 4px 4px 0; }
+.page-site-check .check-details { border-radius: 14px; }
+.page-site-check .check-result,
+.page-site-check .issue-list,
+.page-site-check .pause-reason-card { border-radius: 12px; }
+.page-site-check .paused-check-progress-popover { border-radius: 14px; }
+.page-site-check .sc-overview .priority-note { border-radius: 10px; }
+@media (max-width: 760px) {
+  .page-site-check .sc-overview { border-radius: 0; }
+  .page-site-check .sc-ov-icon { border-radius: 12px; }
+  .page-site-check .website-actions { border-radius: 14px 14px 0 0; }
+  .page-site-check .site-list { border-radius: 0 0 14px 14px; }
+}
+
+/* ==========================================================================
+   Stacking fix: the "⋮" dropdown (paused specific checks) must open ABOVE the
+   search field and the website list below the overview card.
+   ========================================================================== */
+.page-site-check .sc-overview { position: relative; z-index: 40; overflow: visible; }
+.page-site-check .paused-check-progress-menu { z-index: 60; }
+.page-site-check .paused-check-progress-popover {
+  z-index: 70; background: var(--surface);
+  box-shadow: 0 18px 40px -12px rgba(15, 27, 45, .28), 0 2px 8px rgba(15, 27, 45, .08);
+}
+html[data-theme='dark'] .page-site-check .paused-check-progress-popover {
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .8), 0 2px 8px rgba(0, 0, 0, .4);
+}
+/* keep the card's own rounded corners now that overflow is visible */
+.page-site-check .sc-overview > .results-report { border-radius: 0 0 16px 16px; }
+@media (max-width: 760px) {
+  .page-site-check .sc-overview > .results-report { border-radius: 0; }
+}
+
+/* ==========================================================================
+   Banner: the Site Check overview as a gradient hero (light + dark)
+   ========================================================================== */
+.page-site-check {
+  --bn-bg:
+    radial-gradient(520px 260px at 92% -12%, rgba(139, 92, 246, .26), transparent 70%),
+    radial-gradient(560px 300px at -4% 115%, rgba(34, 211, 238, .22), transparent 70%),
+    linear-gradient(118deg, #eef2ff 0%, #e4e8ff 38%, #efe7ff 68%, #e0f2fe 100%);
+  --bn-glass: rgba(255, 255, 255, .62);
+  --bn-glass-2: rgba(255, 255, 255, .78);
+  --bn-strip: rgba(255, 255, 255, .42);
+  --bn-line: rgba(79, 70, 229, .13);
+}
+html[data-theme='dark'] .page-site-check {
+  --bn-bg:
+    radial-gradient(520px 260px at 92% -12%, rgba(124, 92, 246, .38), transparent 70%),
+    radial-gradient(560px 300px at -4% 115%, rgba(34, 211, 238, .20), transparent 70%),
+    linear-gradient(118deg, #131a3b 0%, #1a1547 46%, #0d2944 100%);
+  --bn-glass: rgba(255, 255, 255, .06);
+  --bn-glass-2: rgba(255, 255, 255, .10);
+  --bn-strip: rgba(6, 9, 24, .28);
+  --bn-line: rgba(255, 255, 255, .09);
+}
+
+.page-site-check .sc-overview { background: var(--bn-bg); }
+.page-site-check .sc-ov-top { padding: 28px 28px 26px; }
+.page-site-check .sc-ov-title h2 { font-size: 26px; }
+.page-site-check .sc-ov-icon { width: 52px; height: 52px; border-radius: 14px; }
+
+/* glass KPI tiles */
+.page-site-check .sc-kpis > :nth-child(n) {
+  background: var(--bn-glass);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.page-site-check .sc-kpis .sc-kpi-btn:hover { background: var(--bn-glass-2); }
+.page-site-check .sc-guide-toggle { background: var(--bn-glass-2); }
+
+/* strips inside the banner */
+.page-site-check .sc-overview > .run-progress,
+.page-site-check .sc-overview > .sc-guide {
+  background: var(--bn-strip); border-top-color: var(--bn-line);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.page-site-check .sc-overview > .results-report { background: transparent; border-top-color: var(--bn-line); }
+.page-site-check .sc-overview .progress-track { background: var(--bn-glass-2); box-shadow: none; }
+
+/* controls on the gradient */
+.page-site-check .sc-overview .results-summary > button,
+.page-site-check .sc-overview .issue-filter-control select { background-color: var(--bn-glass-2); }
+.page-site-check .sc-overview .results-summary > button:hover { background-color: var(--bn-glass-2); }
+.page-site-check .sc-overview .results-summary > button.active { background-color: color-mix(in srgb, var(--accent) 16%, var(--bn-glass-2)); }
+.page-site-check .sc-overview .results-summary > button strong { background: var(--bn-glass); }
+.page-site-check .sc-overview > .results-report .sc-res-bar .fleet-bar { background: var(--bn-glass-2); }
+.page-site-check .sc-overview .progress-chip { background: var(--bn-glass); }
+.page-site-check .sc-overview .progress-chip.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+@media (max-width: 1100px) { .page-site-check .sc-ov-top { padding: 22px 20px 20px; } }
+@media (max-width: 760px) {
+  .page-site-check .sc-ov-top { padding: 20px 14px 18px; }
+  .page-site-check .sc-ov-title h2 { font-size: 22px; }
+  .page-site-check .sc-ov-icon { width: 44px; height: 44px; }
+}
+
+/* ==========================================================================
+   PREMIUM BANNER · "Midnight"
+   Replaces the colourful gradient. One deep-navy surface, a faint dot grid
+   with a soft top spotlight, a single indigo hairline, a white primary button.
+   Same look in light and dark theme: the banner re-declares its own tokens,
+   so every child (text, tiles, pills, dropdown) adapts automatically.
+   ========================================================================== */
+.page-site-check .sc-overview {
+  /* local dark tokens */
+  --ink: #f3f5fa; --ink-2: #c9d1e0; --muted: #8f9ab0;
+  --surface: #0f1627; --surface-2: #131c30; --surface-3: #1a2438;
+  --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .17);
+  --accent: #a8b4ff; --accent-strong: #c7d0ff; --accent-soft: rgba(168, 180, 255, .14);
+  --ok: #4fd1a0;   --ok-bg: rgba(79, 209, 160, .13);
+  --warn: #f2b84b; --warn-bg: rgba(242, 184, 75, .14);
+  --bad: #ff8585;  --bad-bg: rgba(255, 133, 133, .14);
+  --idle: #9aa8be; --idle-bg: rgba(154, 168, 190, .13);
+  --seg-ok: #35b98a; --seg-warn: #e8b04a; --seg-bad: #ef6a6a; --seg-skip: #526077;
+  --pc-tile: rgba(255, 255, 255, .04); --pc-tile-2: rgba(255, 255, 255, .075); --pc-line: rgba(255, 255, 255, .08);
+  --bn-glass: rgba(255, 255, 255, .045); --bn-glass-2: rgba(255, 255, 255, .085);
+  --bn-strip: rgba(255, 255, 255, .025); --bn-line: rgba(255, 255, 255, .08);
+  color-scheme: dark; color: var(--ink);
+
+  border: 1px solid rgba(255, 255, 255, .07);
+  background:
+    radial-gradient(760px 240px at 50% -60px, rgba(255, 255, 255, .075), transparent 72%),
+    linear-gradient(180deg, #101829 0%, #0b1120 100%);
+  overflow: visible;
+}
+html[data-theme='dark'] .page-site-check .sc-overview {
+  background:
+    radial-gradient(760px 240px at 50% -60px, rgba(168, 180, 255, .09), transparent 72%),
+    linear-gradient(180deg, #0f1729 0%, #0a0f1c 100%);
+}
+
+/* faint dot grid that fades out towards the bottom-left */
+.page-site-check .sc-overview::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, .10) 1px, transparent 1.3px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 120% at 85% 0%, #000 0%, transparent 70%);
+  mask-image: radial-gradient(ellipse 70% 120% at 85% 0%, #000 0%, transparent 70%);
+}
+.page-site-check .sc-overview > * { position: relative; z-index: 1; }
+
+/* single accent hairline */
+.page-site-check .sc-overview::before {
+  inset: 0 12% auto; height: 1px; border-radius: 0; opacity: 1;
+  background: linear-gradient(90deg, transparent 0%, rgba(168, 180, 255, .75) 50%, transparent 100%);
+}
+
+/* title block */
+.page-site-check .sc-ov-icon {
+  background: linear-gradient(150deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .04));
+  border: 1px solid rgba(255, 255, 255, .16); color: #e6eaff; box-shadow: none;
+}
+.page-site-check .sc-ov-title h2 { color: var(--ink); letter-spacing: -.03em; }
+.page-site-check .sc-guide-toggle { background: var(--bn-glass-2); color: var(--accent-strong); }
+.page-site-check .sc-guide-toggle::before { background: var(--accent); color: #0b1120; }
+.page-site-check .sc-guide-toggle:hover { background: rgba(255, 255, 255, .13); }
+
+/* KPI tiles */
+.page-site-check .sc-kpis > :nth-child(n) { background: var(--bn-glass); border-color: rgba(255, 255, 255, .07); }
+.page-site-check .sc-kpis span { color: #8f9ab0; }
+.page-site-check .sc-kpis .sc-kpi-btn:hover { background: var(--bn-glass-2); border-color: rgba(255, 255, 255, .16); }
+.page-site-check .sc-kpis .sc-kpi-btn[aria-pressed='true'] { background: rgba(168, 180, 255, .13); border-color: rgba(168, 180, 255, .55); }
+
+/* primary button: white, quiet, confident */
+.page-site-check .sc-ov-actions .run-button {
+  background: #f3f5fa; color: #0b1120; box-shadow: none; filter: none;
+}
+.page-site-check .sc-ov-actions .run-button:hover:not(:disabled) { background: #ffffff; filter: none; transform: translateY(-1px); box-shadow: none; }
+.page-site-check .sc-ov-actions .run-button:disabled { background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .6); opacity: 1; }
+.page-site-check .sc-ov-actions .cancel-button { color: var(--bad); border-color: rgba(255, 133, 133, .45); }
+.page-site-check .sc-ov-actions .cancel-button:hover:not(:disabled) { background: var(--bad-bg); }
+
+/* progress */
+.page-site-check .sc-overview > .run-progress,
+.page-site-check .sc-overview > .sc-guide { background: var(--bn-strip); border-top-color: var(--bn-line); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.page-site-check .progress-heading > b { color: var(--accent-strong); }
+.page-site-check .progress-track span { background: linear-gradient(90deg, #7f8cff, #b9a8ff); }
+.page-site-check .progress-track[aria-valuenow='100'] span { background: var(--pc-grad-ok); }
+.page-site-check .sc-overview .progress-track { background: rgba(255, 255, 255, .08); }
+.page-site-check .progress-chip.active { background: rgba(168, 180, 255, .16); color: var(--accent-strong); }
+
+/* results row */
+.page-site-check .sc-overview > .results-report { border-top-color: var(--bn-line); }
+.page-site-check .sc-overview .results-summary > button,
+.page-site-check .sc-overview .issue-filter-control select { background-color: var(--bn-glass-2); color: var(--ink); }
+.page-site-check .sc-overview .results-summary > button:hover { background-color: rgba(255, 255, 255, .12); }
+.page-site-check .sc-overview .results-summary > button.active { background-color: rgba(168, 180, 255, .16); }
+.page-site-check .sc-overview .results-summary > button strong { background: rgba(255, 255, 255, .09); color: var(--ink); }
+.page-site-check .sc-overview .results-summary > button[data-kind='issues'].has-issues strong { background: var(--bad-bg); color: var(--bad); }
+.page-site-check .sc-overview > .results-report .sc-res-bar .fleet-bar { background: rgba(255, 255, 255, .08); }
+.page-site-check .sc-overview .progress-chip { background: rgba(255, 255, 255, .06); }
+
+/* dropdown inside the banner */
+.page-site-check .paused-check-progress-popover { background: #131c30; border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .75); }
+
+/* the strip that owns the "⋮" dropdown must sit above the results row */
+.page-site-check .sc-overview > .run-progress { z-index: 5; }
+
+/* ==========================================================================
+   Page background: full-viewport gradient behind the navbar and website list
+   (fixed, so it fills the whole screen and does not scroll with the content)
+   ========================================================================== */
+html:has(.app-shell), body:has(.app-shell) { min-height: 100%; }
+body:has(.app-shell) {
+  background:
+    radial-gradient(900px 520px at 8% 0%, rgba(99, 102, 241, .16), transparent 65%),
+    radial-gradient(800px 520px at 100% 12%, rgba(56, 189, 248, .16), transparent 65%),
+    radial-gradient(900px 600px at 55% 108%, rgba(168, 85, 247, .12), transparent 65%),
+    linear-gradient(160deg, #eef1fb 0%, #e8ebfa 38%, #eee9fa 70%, #e6eefa 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+html[data-theme='dark'] body:has(.app-shell) {
+  background:
+    radial-gradient(900px 520px at 8% 0%, rgba(99, 102, 241, .26), transparent 65%),
+    radial-gradient(800px 520px at 100% 12%, rgba(34, 211, 238, .13), transparent 65%),
+    radial-gradient(900px 600px at 55% 108%, rgba(139, 92, 246, .20), transparent 65%),
+    linear-gradient(160deg, #0a0f1d 0%, #0e1328 42%, #120f2b 72%, #09182a 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
