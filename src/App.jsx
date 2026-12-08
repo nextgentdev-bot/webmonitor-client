@@ -7,6 +7,7 @@ import './App.css'
 import './SiteCheckPage.css'
 import './NavbarPremium.css'
 import './SiteCheckPremium.css'
+import './DomainHostingPremium.css'
 
 const APP_ROUTES = {
   siteCheck: '/',
@@ -267,6 +268,35 @@ function DomainCheckSummary({ website, onOpen }) {
   </section>
 }
 
+function domainFindings(result) {
+  const findings = []
+  const add = (level, title, detail) => findings.push({ level, title, detail })
+  if (typeof result.daysUntilExpiry === 'number') {
+    if (result.daysUntilExpiry <= 0) add('critical', 'Domain expired', 'Check the registrar and renew it immediately.')
+    else if (result.daysUntilExpiry <= 7) add('critical', 'Domain renewal due soon', `Expires in ${result.daysUntilExpiry} days.`)
+    else if (result.daysUntilExpiry <= 30) add('warning', 'Domain renewal coming up', `Expires in ${result.daysUntilExpiry} days.`)
+  }
+  if (result.ssl) {
+    if (result.ssl.hostnameMatches === false) add('critical', 'SSL name mismatch', 'The certificate does not cover this website hostname.')
+    if (!result.ssl.authorized) add('critical', 'SSL certificate is not trusted', result.ssl.authorizationError || 'The certificate chain could not be verified.')
+    if (typeof result.ssl.daysRemaining === 'number' && result.ssl.daysRemaining <= 30) {
+      add(result.ssl.daysRemaining <= 0 ? 'critical' : 'warning', 'SSL certificate expiry', result.ssl.daysRemaining <= 0 ? 'The certificate has expired.' : `Expires in ${result.ssl.daysRemaining} days.`)
+    }
+  }
+  if (result.dns && !result.dns.spf) add('warning', 'SPF record not found', 'Email-sending servers may not be explicitly authorized.')
+  else if (typeof result.dns?.spfValid === 'boolean' && !result.dns.spfValid) add('warning', 'SPF records need review', result.dns.spfIssues?.join(' ') || 'A domain should publish exactly one valid SPF record.')
+  if (result.dns?.dmarc && !result.dns.dmarc.valid) add('warning', 'DMARC record not found or invalid', result.dns.dmarc.recordCount > 1 ? 'Only one DMARC record should be published and its policy must be none, quarantine, or reject.' : 'Publish a valid DMARC policy to help protect email from spoofing.')
+  else if (result.dns?.dmarc?.policy === 'none') add('warning', 'DMARC is monitoring only', 'The policy is p=none and does not ask receivers to quarantine or reject failing mail.')
+  if (result.dns?.dkim && !result.dns.dkim.discoveredSelectors?.length) add('info', 'DKIM selector not detected', 'No record was found for the common selectors checked; your mail provider may use a different selector.')
+  const mailExchangerProblems = result.dns?.mailExchangers?.filter((mx) => mx.exchange !== '.' && mx.reachable === false) || []
+  if (mailExchangerProblems.length) add('warning', 'Mail exchanger host did not resolve', mailExchangerProblems.map((mx) => mx.exchange).join(', '))
+  if (result.dns?.dnssec && !result.dns.dnssec.enabled) add('info', 'DNSSEC is not published', 'Consider enabling DNSSEC at the registrar and DNS provider.')
+  if (result.dns?.caa && !result.dns.caa.length) add('info', 'CAA records not found', 'CAA can restrict which certificate authorities may issue certificates for this domain.')
+  if (result.http?.statusCode && !result.http.redirectsToHttps) add('warning', 'HTTP does not redirect to HTTPS', 'Visitors may be able to reach the site without encrypted transport.')
+  if (result.https?.statusCode && !result.https.hsts) add('info', 'HSTS header not found', 'Consider enabling Strict-Transport-Security after confirming HTTPS works correctly.')
+  return findings
+}
+
 function DomainHostingReport({ websites, loading, run, running, cancelingRun, workerOnline, onRunAll, onCancelRun, onRunSelected, onOpenSite, selectedWebsiteId, selectedIds, onToggleMark, onSelectVisible, onOpenActions, openSiteMenuId, closeWebsiteActions }) {
   const [filter, setFilter] = useState('')
   const [expandedId, setExpandedId] = useState(selectedWebsiteId || null)
@@ -275,29 +305,52 @@ function DomainHostingReport({ websites, loading, run, running, cancelingRun, wo
   const allFilteredSelected = filtered.length > 0 && filtered.every((website) => selectedSet.has(website._id))
   const progressPercent = run?.total ? Math.floor((run.completed / run.total) * 100) : 0
   const buttonLabel = running ? 'Checking domains...' : !workerOnline ? 'Worker offline' : 'Run all domain checks'
+  const updatedCount = websites.filter((website) => website.domainHosting?.status === 'completed').length
+  const renewalAlertCount = websites.filter((website) => typeof website.domainHosting?.result?.daysUntilExpiry === 'number' && website.domainHosting.result.daysUntilExpiry <= 30).length
+  const failedCount = websites.filter((website) => website.domainHosting?.status === 'failed').length
 
   return <section className="domain-report" aria-labelledby="domain-report-title">
-    <div className="domain-report-heading">
-      <div><h2 id="domain-report-title">Domain &amp; Hosting</h2><p className="muted">Registration, DNS, visible network and SSL details for your websites.</p><p className="muted">Provider and country describe the public IP network; a CDN may hide the origin host.</p></div>
-      <div className="domain-report-actions">
-        <button className="primary" type="button" onClick={onRunAll} disabled={running || !workerOnline || websites.length === 0} title={!workerOnline ? 'Start the persistent worker to run domain checks' : undefined} aria-busy={running}>
-          {running && <span className="button-spinner" aria-hidden="true" />}{buttonLabel}
-        </button>
+    <div className="dh-overview" aria-label="Domain and hosting overview">
+      <div className="dh-overview-top">
+        <div className="dh-overview-title">
+          <span className="dh-overview-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3Z" /></svg></span>
+          <div>
+            <h2 id="domain-report-title">Domain &amp; Hosting</h2>
+            <p>Registration, DNS, visible network and SSL details for your websites.</p>
+            <small>Provider and country describe the public IP network; a CDN may hide the origin host.</small>
+          </div>
+        </div>
+        <div className="dh-kpis" role="group" aria-label="Domain and hosting totals">
+          <div><strong>{websites.length}</strong><span>Tracked</span></div>
+          <div className="is-updated"><strong>{updatedCount}</strong><span>Updated</span></div>
+          <div className="is-warning"><strong>{renewalAlertCount}</strong><span>Renewal alerts</span></div>
+          <div className="is-failed"><strong>{failedCount}</strong><span>Lookup failed</span></div>
+        </div>
+        <div className="dh-overview-actions">
+          <button className="dh-run-button" type="button" onClick={onRunAll} disabled={running || !workerOnline || websites.length === 0} title={!workerOnline ? 'Start the persistent worker to run domain checks' : 'Look up domain registration, DNS, hosting and SSL details'} aria-busy={running}>
+            {running && <span className="button-spinner" aria-hidden="true" />}{buttonLabel}
+          </button>
+        </div>
       </div>
-    </div>
-    {!workerOnline && <p className="worker-help">The persistent worker is offline. Domain checks need the worker to run.</p>}
-    {run && <div className="domain-run-progress" role="status">
-      <div><strong>{run.status === 'running' ? 'Domain checks running' : run.status === 'cancelled' ? 'Domain checks cancelled' : 'Last domain check complete'}</strong><span>{run.completed || 0} of {run.total || 0} {run.scope === 'selected' ? 'selected ' : ''}sites checked{run.failed ? ` · ${run.failed} failed` : ''}</span><b>{progressPercent}%</b>      {run.status === 'running' && <button className="cancel-button" type="button" title="Stop the current domain and hosting check run" onClick={onCancelRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel domain checks'}</button>}</div>
-      <div className="progress-track" role="progressbar" aria-label="Domain check completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressPercent}><span style={{ width: `${progressPercent}%` }} /></div>
-    </div>}
-    <div className="domain-report-toolbar">
-      <label className="select-all-control">
-        <input className="site-select" type="checkbox" aria-label="Select all filtered domain sites" checked={allFilteredSelected} onChange={(event) => onSelectVisible(filtered.map((website) => website._id), event.target.checked)} disabled={loading || filtered.length === 0} />
-        <span>Select all sites</span>
-      </label>
-      <span className="results-total">{websites.length} {websites.length === 1 ? 'site' : 'sites'}</span>
-      <input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter domains..." aria-label="Filter domain and hosting results" />
-      {selectedIds.length > 0 && <button className="secondary domain-run-selected" type="button" onClick={onRunSelected} disabled={running || !workerOnline} title={!workerOnline ? 'Worker offline' : running ? 'A domain check is already running' : undefined}>Run selected ({selectedIds.length})</button>}
+      {!workerOnline && <p className="dh-worker-help">The persistent worker is offline. Domain checks need the worker to run.</p>}
+      {run && <div className="dh-run-progress" role="status">
+        <div className="dh-run-progress-head">
+          <strong>{run.status === 'running' ? 'Domain checks running' : run.status === 'cancelled' ? 'Domain checks cancelled' : 'Last domain check complete'}</strong>
+          <span>{run.completed || 0} of {run.total || 0} {run.scope === 'selected' ? 'selected ' : ''}sites checked{run.failed ? ` · ${run.failed} failed` : ''}</span>
+          <b>{progressPercent}%</b>
+          {run.status === 'running' && <button className="dh-cancel-button" type="button" title="Stop the current domain and hosting check run" onClick={onCancelRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel domain checks'}</button>}
+        </div>
+        <div className="dh-progress-track" role="progressbar" aria-label="Domain check completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressPercent}><span style={{ width: `${progressPercent}%` }} /></div>
+      </div>}
+      <div className="dh-toolbar">
+        <label className="select-all-control">
+          <input className="site-select" type="checkbox" aria-label="Select all filtered domain sites" checked={allFilteredSelected} onChange={(event) => onSelectVisible(filtered.map((website) => website._id), event.target.checked)} disabled={loading || filtered.length === 0} />
+          <span>Select all sites</span>
+        </label>
+        <span className="dh-results-total">{filtered.length} of {websites.length} {websites.length === 1 ? 'site' : 'sites'}</span>
+        <input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter domains..." aria-label="Filter domain and hosting results" />
+        {selectedIds.length > 0 && <button className="dh-run-selected" type="button" onClick={onRunSelected} disabled={running || !workerOnline} title={!workerOnline ? 'Worker offline' : running ? 'A domain check is already running' : `Run domain checks for ${selectedIds.length} selected sites`}>Run selected ({selectedIds.length})</button>}
+      </div>
     </div>
     <div className="domain-sites-list">
       {loading ? <p className="results-empty-state">Loading domain and hosting results...</p> : filtered.map((website, index) => {
@@ -308,6 +361,8 @@ function DomainHostingReport({ websites, loading, run, running, cancelingRun, wo
         const expiryTone = typeof expiry !== 'number' ? 'neutral' : expiry < 8 ? 'bad' : expiry < 31 ? 'warn' : 'ok'
         const expanded = expandedId === website._id
         const marked = selectedSet.has(website._id)
+        const findings = result ? domainFindings(result) : []
+        const addressRecords = [...(result?.dns?.addressRecords?.ipv4 || []), ...(result?.dns?.addressRecords?.ipv6 || [])]
         return <article className="domain-site-card" id={`domain-result-${website._id}`} key={website._id}>
           <div className="domain-site-controls">
             <input className="site-select" type="checkbox" aria-label={`Select ${website.name} for domain check`} checked={marked} onChange={() => onToggleMark(website._id)} />
@@ -331,19 +386,46 @@ function DomainHostingReport({ websites, loading, run, running, cancelingRun, wo
               <div><small>Registrar</small><strong>{result.registrar || 'Not publicly listed'}</strong></div>
               <div><small>Registered</small><strong>{displayDate(result.registeredAt)}</strong></div>
               <div><small>Expires</small><strong className={expiryTone}>{displayDate(result.expiresAt)}{typeof expiry === 'number' ? ` (${expiry} days)` : ''}</strong></div>
+              <div><small>Registry status</small><strong>{result.registryStatuses?.join(', ') || 'Not publicly listed'}</strong></div>
+              <div><small>Transfer lock</small><strong>{result.registryStatuses?.some((item) => /(?:client|server) transfer prohibited/i.test(item)) ? 'Registry reports transfer prohibited' : 'Not reported'}</strong></div>
+              {result.registryLink && <div><small>Public registry record</small><strong><a href={result.registryLink} target="_blank" rel="noreferrer">Open RDAP record</a></strong></div>}
               <div><small>Network / provider</small><strong>{result.hosting?.provider || 'Not identified'}</strong></div>
               <div><small>Country</small><strong>{result.hosting?.country || 'Not identified'}</strong></div>
               <div><small>Network ID</small><strong>{result.hosting?.network || 'Not available'}</strong></div>
-              <div><small>Visible IP addresses</small><strong>{[...(result.dns?.ipv4 || []), ...(result.dns?.ipv6 || [])].join(', ') || 'Not found'}</strong></div>
+              <div><small>CDN / proxy signal</small><strong>{result.cdn ? result.cdn.likely ? `Possible (${result.cdn.evidence.join(', ')})` : 'No common provider signature found' : 'Not checked'}</strong></div>
+              <div><small>Visible IP addresses and TTL</small><strong>{addressRecords.map(({ address, ttl }) => `${address}${Number.isFinite(ttl) ? ` (TTL ${ttl}s)` : ''}`).join(', ') || 'Not found'}</strong></div>
+              <div><small>CNAME records</small><strong>{result.dns?.cname ? result.dns.cname.join(', ') || 'Not found' : 'Not checked'}</strong></div>
               <div><small>Nameservers</small><strong>{result.nameservers?.join(', ') || 'Not publicly listed'}</strong></div>
-              <div><small>Mail exchangers</small><strong>{result.dns?.mailExchangers?.map((mx) => `${mx.exchange} (priority ${mx.priority})`).join(', ') || 'Not found'}</strong></div>
-              <div><small>SPF record</small><strong>{result.dns?.spf || 'Not found'}</strong></div>
+              <div><small>Mail exchangers and resolution</small><strong>{result.dns?.mailExchangers?.map((mx) => `${mx.exchange === '.' ? 'Null MX (email not accepted)' : `${mx.exchange} (priority ${mx.priority}; ${mx.reachable ? 'resolves to an IP' : mx.reachable === false ? 'no IP found' : 'not checked'})`}`).join(', ') || 'Not found'}</strong></div>
+              <div><small>SPF record</small><strong>{result.dns?.spf ? `${result.dns.spf}${result.dns.spfValid === true ? ' (basic syntax passed; single record)' : result.dns.spfValid === false ? ` (${result.dns.spfRecordCount} records; review)` : ''}` : 'Not found'}</strong></div>
+              <div><small>DMARC</small><strong>{result.dns?.dmarc ? result.dns.dmarc.record ? `${result.dns.dmarc.record} (policy: ${result.dns.dmarc.policy || 'invalid'})` : 'Not found or invalid' : 'Not checked'}</strong></div>
+              <div><small>DKIM common selectors</small><strong>{result.dns?.dkim ? result.dns.dkim.discoveredSelectors?.join(', ') || `None found (${result.dns.dkim.checkedSelectors?.length || 0} common selectors checked)` : 'Not checked'}</strong></div>
+              <div><small>DNSSEC</small><strong>{result.dns?.dnssec ? result.dns.dnssec.enabled ? `DS records published (${result.dns.dnssec.dsRecords.length}); ${result.dns.dnssec.validated ? 'resolver validation succeeded' : 'validation not confirmed'}` : 'No DS records found' : 'Not checked'}</strong></div>
+              <div><small>CAA records</small><strong>{result.dns?.caa ? result.dns.caa.map((record) => [record.issue && `issue ${record.issue}`, record.issuewild && `issuewild ${record.issuewild}`, record.iodef && `iodef ${record.iodef}`].filter(Boolean).join('; ')).filter(Boolean).join(' | ') || 'Not found' : 'Not checked'}</strong></div>
               <div><small>SSL issuer</small><strong>{result.ssl?.issuer || 'Not available'}</strong></div>
-              <div><small>SSL verification</small><strong>{result.ssl ? result.ssl.authorized ? 'Trusted' : 'Untrusted' : 'Not available'}</strong></div>
+              <div><small>SSL verification</small><strong>{result.ssl ? result.ssl.authorized ? 'Trusted' : `Untrusted${result.ssl.authorizationError ? ` (${result.ssl.authorizationError})` : ''}` : 'Not available'}</strong></div>
+              <div><small>Hostname covered</small><strong>{result.ssl?.hostnameMatches === true ? 'Yes' : result.ssl?.hostnameMatches === false ? 'No' : 'Not checked'}</strong></div>
+              <div><small>Certificate names (SAN)</small><strong>{result.ssl?.subjectAltNames || 'Not available'}</strong></div>
               <div><small>SSL valid from</small><strong>{displayDate(result.ssl?.validFrom)}</strong></div>
               <div><small>SSL expires</small><strong>{displayDate(result.ssl?.validTo)}{typeof result.ssl?.daysRemaining === 'number' ? ` (${result.ssl.daysRemaining} days)` : ''}</strong></div>
+              <div><small>Certificate chain</small><strong>{result.ssl?.chainLength ? `${result.ssl.chainLength} certificate${result.ssl.chainLength === 1 ? '' : 's'} observed` : 'Not available'}</strong></div>
+              <div><small>TLS protocol / cipher</small><strong>{[result.ssl?.protocol, result.ssl?.cipher].filter(Boolean).join(' / ') || 'Not available'}</strong></div>
+              <div><small>HTTP to HTTPS redirect</small><strong>{result.http?.statusCode ? result.http.redirectsToHttps ? `Detected (HTTP ${result.http.statusCode})` : `Not detected (HTTP ${result.http.statusCode})` : 'Not available'}</strong></div>
+              <div><small>HSTS</small><strong>{result.https?.hsts || 'Not detected'}</strong></div>
+              <div><small>HSTS options</small><strong>{result.https?.hsts ? `max-age ${result.https.hstsMaxAge ?? 'unspecified'}${result.https.hstsIncludesSubdomains ? '; includes subdomains' : ''}${result.https.hstsPreload ? '; preload' : ''}` : 'Not available'}</strong></div>
             </div> : <p className="results-empty">{status === 'pending' || status === 'processing' ? 'This domain lookup is waiting for the worker.' : status === 'cancelled' ? 'This domain lookup was cancelled. Run domain checks again to retry.' : 'No domain lookup result yet. Run all domain checks to load public details.'}</p>}
+            {findings.length > 0 && <section className="domain-findings" aria-label="Domain and hosting recommendations">
+              <strong>Items to review</strong>
+              <ul>{findings.map((finding) => <li className={`is-${finding.level}`} key={finding.title}><b>{finding.title}</b><span>{finding.detail}</span></li>)}</ul>
+            </section>}
             {result?.warnings?.length > 0 && <ul className="domain-warnings">{result.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+            {domain.history?.length > 0 && <section className="domain-history" aria-label="Recent domain and hosting changes">
+              <strong>Recent lookup history</strong>
+              <ol>{domain.history.slice().reverse().map((entry, historyIndex) => <li key={`${entry.checkedAt}-${historyIndex}`}>
+                <time dateTime={entry.checkedAt}>{displayDate(entry.checkedAt)}</time>
+                <span>{entry.changes?.length ? entry.changes.join(' · ') : 'No monitored changes detected.'}</span>
+              </li>)}</ol>
+            </section>}
             <button type="button" className="domain-open-link" onClick={() => onOpenSite(website._id)}>Show latest result in Site Check</button>
           </div>}
         </article>
@@ -369,7 +451,7 @@ function reuseWebsites(previous, next) {
   return changed ? merged : previous
 }
 
-const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks, onOpenDomainHosting }) {
+const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks, onOpenDomainHosting }) {
   const check = website.active ? website.lastCheck : null
   const currentCheck = website.active ? website.currentCheck : null
   const issues = website.active ? check?.issues || [] : []
@@ -382,8 +464,8 @@ const SiteRow = memo(function SiteRow({ website, index, selected, expanded: isEx
   const rowPercent = website.active ? ['healthy', 'warning', 'critical'].includes(rowStatus) ? 100 : ['processing', 'cancelled'].includes(rowStatus) ? currentCheck?.progressPercent || 0 : 0 : 0
   const rowStage = !website.active ? 'Paused' : currentCheck?.progressStage || (rowPercent === 100 ? 'Complete' : rowStatus === 'not-checked' ? 'Not started' : rowStatusLabel)
   return <article className={`site-entry ${website.active && (check?.status === 'warning' || check?.status === 'critical') ? 'has-issues' : ''}${busy ? ' is-busy' : ''}`} key={website._id} id={`result-${website._id}`} aria-busy={busy ? true : undefined}>
-    <div className="site-row">
-      <input className="site-select" type="checkbox" aria-label={`Select ${website.name}`} title={`Add ${website.name} to the selected websites`} checked={selected} onChange={() => onToggleSelect(website._id)} disabled={deleting || Boolean(busy)} />
+    <div className={`site-row${selectionMode ? ' is-select-mode' : ''}`}>
+      {selectionMode && <input className="site-select" type="checkbox" aria-label={`Select ${website.name}`} title={`Add ${website.name} to the selected websites`} checked={selected} onChange={() => onToggleSelect(website._id)} disabled={deleting || Boolean(busy)} />}
       <span className="site-number" aria-label={`Website ${index + 1}`}>{index + 1}</span>
       <span className={`status ${website.active ? 'active' : 'paused'}`}></span>
       <div className="site-info"><strong>{website.name}</strong><a href={website.url} target="_blank" rel="noreferrer" title={`Open ${website.url} in a new tab`}>{website.url}</a>
@@ -998,6 +1080,7 @@ function App() {
   const [googleSheetSetupOpen, setGoogleSheetSetupOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [selectedWebsiteIds, setSelectedWebsiteIds] = useState([])
+  const [siteSelectionMode, setSiteSelectionMode] = useState(false)
   const [selectedDomainIds, setSelectedDomainIds] = useState([])
   const [deletingWebsites, setDeletingWebsites] = useState(false)
   const [expandedWebsiteId, setExpandedWebsiteId] = useState(null)
@@ -2073,6 +2156,7 @@ function App() {
   ].map((chip) => ({ ...chip, count: progressCounts[chip.key] }))
   const listedWebsites = dashboard.websites.filter((website) => matchesResultsFilter(website, summaryFilter, issueFilter)
     && matchesProgressFilter(website, progressFilter, progressFilterCount))
+  const websiteIndexById = new Map(dashboard.websites.map((website, index) => [website._id, index]))
   const navStats = [
     { key: 'tracked', label: 'Tracked', value: dashboard.stats.total, minor: true, title: 'Show all tracked websites', onClick: openWebsitesView },
     { key: 'active', label: 'Active', value: dashboard.stats.active, minor: true, title: 'Show active websites', onClick: openWebsitesView },
@@ -2321,12 +2405,26 @@ function App() {
         </div>}
         <div className="section-heading" id="websites-list">
           <div><h2>Websites</h2><p className="muted">{dashboard.websites.length} {dashboard.websites.length === 1 ? 'site' : 'sites'}{query ? ' match your search' : ' in your inventory'}</p></div>
-          <div className="search-field">
-            <input ref={searchInputRef} className="search" type="search" value={query} onChange={(event) => { setQuery(event.target.value); loadDashboard(event.target.value) }} placeholder="Search sites..." aria-label="Search sites" title="Search websites by name or URL" />
-            {query && <button className="search-clear" type="button" aria-label="Clear search" title="Clear the website search" onClick={() => { setQuery(''); loadDashboard(''); searchInputRef.current?.focus() }}>×</button>}
+          <div className="site-list-search-actions">
+            <div className="search-field">
+              <input ref={searchInputRef} className="search" type="search" value={query} onChange={(event) => { setQuery(event.target.value); loadDashboard(event.target.value) }} placeholder="Search sites..." aria-label="Search sites" title="Search websites by name or URL" />
+              {query && <button className="search-clear" type="button" aria-label="Clear search" title="Clear the website search" onClick={() => { setQuery(''); loadDashboard(''); searchInputRef.current?.focus() }}>×</button>}
+            </div>
+            <button
+              className="selection-mode-toggle"
+              type="button"
+              aria-pressed={siteSelectionMode}
+              title={siteSelectionMode ? 'Finish selecting websites and clear the selection' : 'Select websites for bulk actions'}
+              onClick={() => {
+                if (siteSelectionMode) setSelectedWebsiteIds([])
+                setSiteSelectionMode((current) => !current)
+              }}
+            >
+              <SiteActionIcon name="tick" />{siteSelectionMode ? 'Done' : 'Select'}
+            </button>
           </div>
         </div>
-        <div className="website-actions">
+        {siteSelectionMode && <div className="website-actions">
           <label className="select-all-control">
             <input
               className="site-select"
@@ -2343,12 +2441,13 @@ function App() {
           </label>
           <button className="delete-button" title="Permanently remove the selected websites" onClick={deleteSelectedWebsites} disabled={!selectedWebsiteIds.length || deletingWebsites} aria-busy={bulkDeleteKind === 'selected'}>{bulkDeleteKind === 'selected' && <span className="button-spinner" aria-hidden="true" />}{bulkDeleteKind === 'selected' ? 'Deleting...' : `Delete selected (${selectedWebsiteIds.length})`}</button>
           <button className="delete-button" title="Permanently remove every website from the list" onClick={deleteAllWebsites} disabled={deletingWebsites} aria-busy={bulkDeleteKind === 'all'}>{bulkDeleteKind === 'all' && <span className="button-spinner" aria-hidden="true" />}{bulkDeleteKind === 'all' ? 'Deleting...' : 'Delete all'}</button>
-        </div>
-        <div className="site-list">
-          {loading ? <SiteListSkeleton /> : dashboard.websites.map((website, index) => !matchesProgressFilter(website, progressFilter, progressFilterCount) ? null : <SiteRow
+        </div>}
+        <div className={`site-list${siteSelectionMode ? ' is-select-mode' : ''}`}>
+          {loading ? <SiteListSkeleton /> : listedWebsites.map((website) => <SiteRow
             key={website._id}
             website={website}
-            index={index}
+            index={websiteIndexById.get(website._id)}
+            selectionMode={siteSelectionMode}
             selected={selectedIdSet.has(website._id)}
             expanded={expandedWebsiteId === website._id}
             menuOpen={openSiteMenuId === website._id}

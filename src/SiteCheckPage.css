@@ -167,7 +167,15 @@ html[data-theme='dark'] body:has(.page-site-check) {
 .page-site-check .section-heading { align-items: center; margin-bottom: 12px; }
 .page-site-check .section-heading h2 { font-size: 16px; font-weight: 600; letter-spacing: 0; }
 .page-site-check .section-heading .muted { display: none; }
+.page-site-check .site-list-search-actions { display: flex; align-items: center; gap: 8px; width: min(420px, 100%); }
+.page-site-check .site-list-search-actions .search-field { width: auto; min-width: 0; flex: 1; }
 .page-site-check .search-field .search { min-height: 40px; border-radius: 99px; background-color: var(--surface); box-shadow: var(--sc-shadow); }
+.page-site-check .selection-mode-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--ink-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.page-site-check .selection-mode-toggle .site-action-icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.page-site-check .selection-mode-toggle:hover { border-color: var(--line-strong); background: var(--sc-tile); color: var(--ink); }
+.page-site-check .selection-mode-toggle[aria-pressed='true'] { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+.page-site-check .selection-mode-toggle[aria-pressed='true']:hover { background: var(--ink-2); }
+.page-site-check .selection-mode-toggle:focus-visible { outline: 0; box-shadow: var(--ring); }
 .page-site-check .website-actions { padding: 10px 20px; background: var(--sc-tile); border-radius: var(--sc-radius) var(--sc-radius) 0 0; box-shadow: var(--sc-shadow); }
 .page-site-check .delete-button { border-radius: 99px; padding: 6px 14px; background: var(--surface); }
 .page-site-check .site-list { border-radius: 0 0 var(--sc-radius) var(--sc-radius); box-shadow: var(--sc-shadow); }
@@ -255,6 +263,7 @@ html[data-theme='dark'] body:has(.page-site-check) {
   .page-site-check .issue-filter-control select { width: 100%; max-width: none; }
   .page-site-check .website-actions { padding: 10px 14px; }
   .page-site-check .section-heading { align-items: stretch; }
+  .page-site-check .site-list-search-actions { width: 100%; }
   .page-site-check .delete-button { min-height: 38px; }
   .page-site-check .tools-fab { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: 48px; height: 48px; }
 }

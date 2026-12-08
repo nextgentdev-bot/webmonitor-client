@@ -542,6 +542,7 @@ html[data-theme='dark'] .page-site-check {
 
 @media (max-width: 1100px) { .page-site-check .sc-ov-top { padding: 22px 20px 20px; } }
 @media (max-width: 760px) {
+  .page-site-check .topbar-wrap { margin-bottom: 0; }
   .page-site-check .sc-ov-top { padding: 20px 14px 18px; }
   .page-site-check .sc-ov-title h2 { font-size: 22px; }
   .page-site-check .sc-ov-icon { width: 44px; height: 44px; }
@@ -673,4 +674,51 @@ html[data-theme='dark'] body:has(.app-shell) {
   background-attachment: fixed;
   background-repeat: no-repeat;
   background-size: 100% 100%;
+}
+
+@media (max-width: 760px) {
+  .page-site-check .sc-ov-actions { justify-content: center; }
+  .page-site-check .sc-ov-actions:has(.cancel-button) {
+    width: 88%;
+    gap: 6px;
+    margin-inline: auto;
+  }
+  .page-site-check .sc-ov-actions:has(.cancel-button) .run-button,
+  .page-site-check .sc-ov-actions:has(.cancel-button) .cancel-button {
+    min-height: 38px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .page-site-check .sc-ov-actions .run-button {
+    flex: 2 1 165px;
+    max-width: 90%;
+    min-height: 42px;
+    padding-block: 6px;
+  }
+  .page-site-check .results-summary > button[data-kind='healthy'],
+  .page-site-check .results-summary > button[data-kind='issues'] {
+    min-height: 48px;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .page-site-check .results-summary > button[data-kind='healthy'] i,
+  .page-site-check .results-summary > button[data-kind='issues'] i {
+    width: 6px;
+    height: 6px;
+    flex: none;
+  }
+  .page-site-check .results-summary > button[data-kind='healthy'] span,
+  .page-site-check .results-summary > button[data-kind='issues'] span {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .page-site-check .results-summary > button[data-kind='healthy'] strong,
+  .page-site-check .results-summary > button[data-kind='issues'] strong {
+    min-width: 18px;
+    padding-inline: 4px;
+    font-size: 11px;
+  }
 }
