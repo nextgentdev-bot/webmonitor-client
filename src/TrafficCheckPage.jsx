@@ -1237,6 +1237,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       }))
       if (report.sheetSyncError) toast.error(`Report loaded, but the Google Sheet could not be updated: ${report.sheetSyncError}`)
       else if (report.sheetSynced) toast.success('Traffic report updated in Google Sheets.')
+      else if (report.sheetSyncPending) toast.success('Traffic report saved. Google Sheets sync is queued.')
       else toast.error('Report loaded, but no Traffic Check sheet is configured. Choose Traffic Check in Add / import sites and set up its sheet first.')
     } catch (error) {
       toast.error(error.message)
@@ -1443,34 +1444,68 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   ]
 
   return <section className="tp" aria-labelledby="traffic-title">
-    <header className="tp-hero">
-      <div className="tp-hero-glow" aria-hidden="true" />
-      <div className="tp-hero-copy">
-        <h2 id="traffic-title">Traffic Check</h2>
-        <p>See how many people visit each of your websites and how they find you on Google, all in one place.</p>
-      </div>
-      <div className="tp-hero-side">
-        <div className="tp-hero-actions">
-          <button className="tp-btn tp-btn-ghost" type="button" onClick={onConnect} disabled={googleBusy || (!connected && !googleStatus?.configured)}>
-            <Icon name="google" />{googleBusy ? 'Opening Google…' : connected ? 'Update permissions' : 'Connect Google'}
-          </button>
-          <button className="tp-btn tp-btn-ghost" type="button" onClick={discover} disabled={discovering || !connected} title="Look for new Google Analytics and Search Console properties">
-            <span className={discovering ? 'tp-spin' : ''}><Icon name="refresh" /></span>{discovering ? 'Searching…' : 'Refresh properties'}
-          </button>
-          {run?.status === 'running'
-            ? <button className="tp-btn tp-btn-danger" type="button" onClick={cancelRun} disabled={cancelling}><Icon name="stop" />{cancelling ? 'Cancelling…' : 'Cancel run'}</button>
-            : <button className="tp-btn tp-btn-primary" type="button" onClick={startRun} disabled={starting || !connected || mappedCount === 0 || !validBulkRunRanges} aria-busy={starting}>
-              <Icon name="play" />{starting ? 'Queueing…' : `Check all websites${mappedCount ? ` (${mappedCount})` : ''}`}
-            </button>}
+    <section className="tp-overview" aria-label="Traffic Check overview">
+      <header className="tp-hero">
+        <div className="tp-hero-glow" aria-hidden="true" />
+        <div className="tp-hero-copy">
+          <h2 id="traffic-title">Traffic Check</h2>
+          <p>See how many people visit each of your websites and how they find you on Google, all in one place.</p>
+          <div className="tp-overview-status" aria-label="Traffic Check connection status">
+            <span className={connected ? 'is-ok' : 'is-off'}><i aria-hidden="true" />Google {connected ? 'Connected' : 'Not connected'}{connected && googleStatus.email ? ` · ${googleStatus.email}` : ''}</span>
+            <span className={workerOnline ? 'is-ok' : 'is-off'}><i aria-hidden="true" />Worker {workerOnline ? 'Online' : 'Offline'}</span>
+          </div>
         </div>
-        {runBlockedReason && <small className="tp-hero-note">{runBlockedReason}</small>}
-      </div>
-    </header>
+        <div className="tp-stats" role="group" aria-label="Traffic Check summary">
+          <div className="tp-stat">
+            <span>Tracked</span>
+            <strong>{numberFormat.format(websites.length)}</strong>
+            <small>websites</small>
+          </div>
+          <div className="tp-stat">
+            <span>Ready</span>
+            <strong className="is-ok">{numberFormat.format(mappedCount)}</strong>
+            <small>matched to Google</small>
+          </div>
+          <div className="tp-stat">
+            <span>Needs setup</span>
+            <strong className={unmappedCount ? 'is-warn' : 'is-ok'}>{numberFormat.format(unmappedCount)}</strong>
+            <small>{pausedCount} paused</small>
+          </div>
+          <div className="tp-stat">
+            <span>Active users · 30 min</span>
+            <strong className="tp-live"><i aria-hidden="true" />{realtimeSummary.count ? numberFormat.format(liveUsersTotal) : '—'}</strong>
+            <small>{realtimeSummary.latestUpdatedAt ? `Updated ${new Date(realtimeSummary.latestUpdatedAt).toLocaleTimeString()}` : 'Waiting for first refresh'}</small>
+          </div>
+        </div>
+        <div className="tp-hero-side">
+          <div className="tp-hero-actions">
+            <button className="tp-btn tp-btn-ghost" type="button" onClick={discover} disabled={discovering || !connected} title="Look for new Google Analytics and Search Console properties">
+              <span className={discovering ? 'tp-spin' : ''}><Icon name="refresh" /></span>{discovering ? 'Searching…' : 'Refresh properties'}
+            </button>
+            {run?.status === 'running'
+              ? <button className="tp-btn tp-btn-danger" type="button" onClick={cancelRun} disabled={cancelling}><Icon name="stop" />{cancelling ? 'Cancelling…' : 'Cancel run'}</button>
+              : <button className="tp-btn tp-btn-primary" type="button" onClick={startRun} disabled={starting || !connected || mappedCount === 0 || !validBulkRunRanges} aria-busy={starting}>
+                <Icon name="play" />{starting ? 'Queueing…' : `Check all websites${mappedCount ? ` (${mappedCount})` : ''}`}
+              </button>}
+          </div>
+          {runBlockedReason && <small className="tp-hero-note">{runBlockedReason}</small>}
+        </div>
+      </header>
+
+      {run?.status === 'running' && <section className="tp-progress" aria-label="Traffic check progress">
+        <div className="tp-progress-top">
+          <strong><span className="tp-spin tp-spin-sm" aria-hidden="true" />Checking your websites</strong>
+          <span>{run.completed} of {run.total} done{run.failed ? `, ${run.failed} failed` : ''} · <b>{progress}%</b></span>
+        </div>
+        <div className="tp-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div>
+        <small>Visitors: {formatRange(run.analyticsStartDate || run.startDate, run.analyticsEndDate || run.endDate)} · Google Search: {formatRange(run.searchConsoleStartDate || run.startDate, run.searchConsoleEndDate || run.endDate)}</small>
+      </section>}
+    </section>
 
     {pageError && <p className="tp-alert is-error" role="alert">{pageError}</p>}
     {!googleStatus?.configured && googleStatus && <p className="tp-alert is-error">Google sign-in isn’t set up on the server yet. Add the Google OAuth client settings to the server, then come back to connect.</p>}
     {googleStatus?.connectionError && <p className="tp-alert is-error">Google needs you to sign in again: {googleStatus.connectionError}</p>}
-    {googleStatus?.configured && !googleStatus.connected && <p className="tp-alert">Connect the Google account that can open your Analytics properties and Search Console sites. Already connected? Use “Update permissions” to approve the new read-only access.</p>}
+    {googleStatus?.configured && !googleStatus.connected && <p className="tp-alert">Connect the Google account that can open your Analytics properties and Search Console sites. You can connect or switch accounts from Add / import sites.</p>}
 
     {!guideHidden && <GettingStarted
       connected={connected}
@@ -1482,29 +1517,6 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       hasReport={hasAnyReport}
       onHide={hideGuide}
     />}
-
-    <div className="tp-stats">
-      <div className="tp-stat">
-        <span>Google account</span>
-        <strong className={connected ? 'is-ok' : 'is-off'}><i aria-hidden="true" />{connected ? 'Connected' : 'Not connected'}</strong>
-        <small>{connected ? googleStatus.email : 'Sign in to begin'}</small>
-      </div>
-      <div className="tp-stat">
-        <span>Websites</span>
-        <strong>{numberFormat.format(websites.length)}</strong>
-        <small>{mappedCount} ready, {unmappedCount} need setup</small>
-      </div>
-      <div className="tp-stat">
-        <span>Active users in last 30 minutes</span>
-        <strong className="tp-live"><i aria-hidden="true" />{realtimeSummary.count ? numberFormat.format(liveUsersTotal) : '—'}</strong>
-        <small>{realtimeSummary.latestUpdatedAt ? `Updated ${new Date(realtimeSummary.latestUpdatedAt).toLocaleTimeString()}` : 'Waiting for the first refresh'}</small>
-      </div>
-      <div className="tp-stat">
-        <span>Background worker</span>
-        <strong className={workerOnline ? 'is-ok' : 'is-off'}><i aria-hidden="true" />{workerOnline ? 'Online' : 'Offline'}</strong>
-        <small>{workerOnline ? 'Live numbers refresh about every minute' : 'Reports will wait until it is back online'}</small>
-      </div>
-    </div>
 
     <section className="tp-run-range-panel" aria-label="Report period for Check all websites">
       <div className="tp-run-range-heading">
@@ -1530,15 +1542,6 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       />
       {!validBulkRunRanges && <small className="tp-run-range-error">Choose valid dates: GA4 can end today; Search Console can end no later than yesterday.</small>}
     </section>
-
-    {run?.status === 'running' && <section className="tp-progress" aria-label="Traffic check progress">
-      <div className="tp-progress-top">
-        <strong><span className="tp-spin tp-spin-sm" aria-hidden="true" />Checking your websites</strong>
-        <span>{run.completed} of {run.total} done{run.failed ? `, ${run.failed} failed` : ''} · <b>{progress}%</b></span>
-      </div>
-      <div className="tp-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div>
-      <small>Visitors: {formatRange(run.analyticsStartDate || run.startDate, run.analyticsEndDate || run.endDate)} · Google Search: {formatRange(run.searchConsoleStartDate || run.startDate, run.searchConsoleEndDate || run.endDate)}</small>
-    </section>}
 
     <section className="tp-list" aria-label="Websites">
       <div className="tp-toolbar">
@@ -1702,7 +1705,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                   </aside>
 
                   <div className="tp-results">
-                    {report.sheetSynced && report.trafficSpreadsheetUrl && <a className="tp-btn tp-btn-ghost tp-btn-block" href={report.trafficSpreadsheetUrl} target="_blank" rel="noreferrer">Open this report in Google Sheets ↗</a>}
+                    {(report.sheetSynced || report.sheetSyncPending) && report.trafficSpreadsheetUrl && <a className="tp-btn tp-btn-ghost tp-btn-block" href={report.trafficSpreadsheetUrl} target="_blank" rel="noreferrer">Open this report in Google Sheets ↗</a>}
                     {!hasResults && !errors.length && <div className="tp-results-empty">
                       <Icon name="pulse" />
                       <strong>{mapped ? 'No report yet' : 'Match this website first'}</strong>

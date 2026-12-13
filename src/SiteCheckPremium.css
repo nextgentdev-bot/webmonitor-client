@@ -9,7 +9,7 @@
 
 .page-site-check {
   --pc-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --pc-text: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pc-text: Verdana, Geneva, sans-serif;
   --pc-grad: linear-gradient(135deg, #3b63f0 0%, #6d4df2 100%);
   --pc-grad-ok: linear-gradient(90deg, #10b981 0%, #2dd4bf 100%);
   --pc-grad-bad: linear-gradient(90deg, #f43f5e 0%, #ef4444 100%);
@@ -450,7 +450,8 @@ html[data-theme='dark'] body:has(.page-site-check) {
 .page-site-check .site-number { border-radius: 8px; }
 .page-site-check .site-menu-trigger { border-radius: 10px; }
 .page-site-check .website-actions { border-radius: 16px 16px 0 0; }
-.page-site-check .site-list { border-radius: 0 0 16px 16px; }
+.page-site-check .site-list { border-radius: 16px; }
+.page-site-check .site-list.is-select-mode { border-radius: 0 0 16px 16px; }
 .page-site-check .site-entry.has-issues::before { border-radius: 0 4px 4px 0; }
 .page-site-check .check-details { border-radius: 14px; }
 .page-site-check .check-result,
@@ -462,7 +463,8 @@ html[data-theme='dark'] body:has(.page-site-check) {
   .page-site-check .sc-overview { border-radius: 0; }
   .page-site-check .sc-ov-icon { border-radius: 12px; }
   .page-site-check .website-actions { border-radius: 14px 14px 0 0; }
-  .page-site-check .site-list { border-radius: 0 0 14px 14px; }
+  .page-site-check .site-list { border-radius: 14px; }
+  .page-site-check .site-list.is-select-mode { border-radius: 0 0 14px 14px; }
 }
 
 /* ==========================================================================

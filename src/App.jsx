@@ -15,6 +15,8 @@ const APP_ROUTES = {
   traffic: '/traffic-check'
 }
 
+const SHARED_INVENTORY_DELETE_NOTE = 'Website deletes are shared: deleting from either Site Check or Domain & Hosting removes the same website(s) from both pages.'
+
 const API_BASE_URL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 const apiUrl = (path) => `${API_BASE_URL}/api${path}`
 const notifyError = (message) => toast.error(message, { id: 'app-error', duration: 5000 })
@@ -141,6 +143,22 @@ function ThemeIcon({ theme }) {
     : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4 15.3A9 9 0 0 1 8.7 3.6 9 9 0 1 0 20.4 15.3Z" /></svg>
 }
 
+function GoogleConnectButton({ status, busy, onClick }) {
+  const connected = Boolean(status?.connected)
+  return <button
+    type="button"
+    className="google-connect-button"
+    title={connected
+      ? `Connected as ${status.email}. Click to select a Google account for all Google features.`
+      : 'Connect a Google account for Sheets, Analytics, and Search Console.'}
+    onClick={onClick}
+    disabled={busy || !status?.configured}
+    aria-busy={busy}
+  >
+    {busy ? 'Opening Google…' : connected ? 'Change Google account' : 'Connect Google'}
+  </button>
+}
+
 const NAV_ICONS = {
   siteCheck: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg>,
   domainHosting: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3Z" /></svg>,
@@ -187,7 +205,7 @@ function matchesResultsFilter(website, summaryFilter, issueFilter) {
   return true
 }
 
-const CheckSummary = memo(function CheckSummary({ websites, summaryFilter, setSummaryFilter, issueFilter, setIssueFilter }) {
+const CheckSummary = memo(function CheckSummary({ websites, summaryFilter, setSummaryFilter, issueFilter, setIssueFilter, onIssueFilterChange, issueSpreadsheetUrl, issueSheetSyncingCategory, onOpenIssueSheetSetup }) {
   const rows = websites.map((website) => {
     const check = website.active ? website.lastCheck : null
     const status = websiteResultStatus(website)
@@ -223,12 +241,15 @@ const CheckSummary = memo(function CheckSummary({ websites, summaryFilter, setSu
         <span className="bad" style={{ flexGrow: issueCount }} />
         <span className="none" style={{ flexGrow: Math.max(0, rows.length - healthyCount - issueCount) }} />
       </div>
-      <label className="issue-filter-control">
-        <select value={issueFilter} onChange={(event) => { setIssueFilter(event.target.value); setSummaryFilter('') }} aria-label="Filter websites by issue type" title="Filter results to a specific type of issue">
+      <div className="issue-filter-control">
+        <select value={issueFilter} onChange={(event) => { setSummaryFilter(''); onIssueFilterChange(event.target.value) }} aria-label="Filter websites by issue type" title="Filter results to a specific type of issue">
           <option value="">All results ({rows.length})</option>
           {issueCategories.map((category) => <option value={category} key={category}>{category} ({categoryCounts.get(category)})</option>)}
         </select>
-      </label>
+        {issueFilter && (issueSpreadsheetUrl
+          ? <a className="google-sheet-link-button" href={issueSpreadsheetUrl} target="_blank" rel="noreferrer" title="Open the independent Site Check Issues spreadsheet">{issueSheetSyncingCategory === issueFilter ? 'Syncing…' : 'Open issue sheet'}</a>
+          : <button className="google-sheet-link-button" type="button" onClick={onOpenIssueSheetSetup} title="Open the setup panel for a separate issue spreadsheet">Set up issue sheet</button>)}
+      </div>
     </div>
   </section>
 })
@@ -297,8 +318,22 @@ function domainFindings(result) {
   return findings
 }
 
-function DomainHostingReport({ websites, loading, run, running, cancelingRun, workerOnline, onRunAll, onCancelRun, onRunSelected, onOpenSite, selectedWebsiteId, selectedIds, onToggleMark, onSelectVisible, onOpenActions, openSiteMenuId, closeWebsiteActions }) {
+function domainSslStatus(result) {
+  const ssl = result?.ssl
+  if (!ssl) return { label: 'Not checked', tone: 'neutral' }
+  if (ssl.authorized === false || ssl.hostnameMatches === false || (typeof ssl.daysRemaining === 'number' && ssl.daysRemaining <= 0)) {
+    return { label: 'Untrusted', tone: 'bad' }
+  }
+  if (typeof ssl.daysRemaining === 'number' && ssl.daysRemaining <= 30) {
+    return { label: `Expires in ${ssl.daysRemaining}d`, tone: 'warn' }
+  }
+  if (ssl.authorized === true && ssl.hostnameMatches === true) return { label: 'Trusted', tone: 'ok' }
+  return { label: 'Review', tone: 'neutral' }
+}
+
+function DomainHostingReport({ websites, loading, run, running, cancelingRun, workerOnline, onRunAll, onCancelRun, onOpenSite, selectedWebsiteId, selectedIds, selectionMode, onToggleSelectionMode, onToggleMark, onSelectVisible, onDeleteSelected, onDeleteAll, deleting, selectedDeleteBusy, allDeleteBusy, onOpenActions, openSiteMenuId, closeWebsiteActions }) {
   const [filter, setFilter] = useState('')
+  const searchInputRef = useRef(null)
   const [expandedId, setExpandedId] = useState(selectedWebsiteId || null)
   const filtered = websites.filter((website) => `${website.name} ${website.url} ${website.domainHosting?.result?.domain || ''}`.toLowerCase().includes(filter.trim().toLowerCase()))
   const selectedSet = new Set(selectedIds)
@@ -307,7 +342,10 @@ function DomainHostingReport({ websites, loading, run, running, cancelingRun, wo
   const buttonLabel = running ? 'Checking domains...' : !workerOnline ? 'Worker offline' : 'Run all domain checks'
   const updatedCount = websites.filter((website) => website.domainHosting?.status === 'completed').length
   const renewalAlertCount = websites.filter((website) => typeof website.domainHosting?.result?.daysUntilExpiry === 'number' && website.domainHosting.result.daysUntilExpiry <= 30).length
-  const failedCount = websites.filter((website) => website.domainHosting?.status === 'failed').length
+  const attentionCount = websites.filter((website) => {
+    const domain = website.domainHosting || {}
+    return domain.status === 'failed' || Boolean(domain.result && domainFindings(domain.result).some(({ level }) => level === 'critical' || level === 'warning'))
+  }).length
 
   return <section className="domain-report" aria-labelledby="domain-report-title">
     <div className="dh-overview" aria-label="Domain and hosting overview">
@@ -324,7 +362,7 @@ function DomainHostingReport({ websites, loading, run, running, cancelingRun, wo
           <div><strong>{websites.length}</strong><span>Tracked</span></div>
           <div className="is-updated"><strong>{updatedCount}</strong><span>Updated</span></div>
           <div className="is-warning"><strong>{renewalAlertCount}</strong><span>Renewal alerts</span></div>
-          <div className="is-failed"><strong>{failedCount}</strong><span>Lookup failed</span></div>
+          <div className={attentionCount ? 'is-failed' : 'is-updated'} title="Includes failed lookups and domain, DNS, or SSL findings to review"><strong>{attentionCount}</strong><span>Needs attention</span></div>
         </div>
         <div className="dh-overview-actions">
           <button className="dh-run-button" type="button" onClick={onRunAll} disabled={running || !workerOnline || websites.length === 0} title={!workerOnline ? 'Start the persistent worker to run domain checks' : 'Look up domain registration, DNS, hosting and SSL details'} aria-busy={running}>
@@ -333,45 +371,66 @@ function DomainHostingReport({ websites, loading, run, running, cancelingRun, wo
         </div>
       </div>
       {!workerOnline && <p className="dh-worker-help">The persistent worker is offline. Domain checks need the worker to run.</p>}
-      {run && <div className="dh-run-progress" role="status">
+      <div className="dh-run-progress" role={run?.status === 'running' ? 'status' : undefined}>
         <div className="dh-run-progress-head">
-          <strong>{run.status === 'running' ? 'Domain checks running' : run.status === 'cancelled' ? 'Domain checks cancelled' : 'Last domain check complete'}</strong>
-          <span>{run.completed || 0} of {run.total || 0} {run.scope === 'selected' ? 'selected ' : ''}sites checked{run.failed ? ` · ${run.failed} failed` : ''}</span>
+          <strong>{!run ? 'Ready for domain checks' : run.status === 'running' ? 'Domain checks running' : run.status === 'cancelled' ? 'Domain checks cancelled' : 'Last domain check complete'}</strong>
+          <span>{run ? `${run.completed || 0} of ${run.total || 0} ${run.scope === 'selected' ? 'selected ' : ''}sites checked${run.failed ? ` · ${run.failed} failed` : ''}` : 'Run domain checks to look up your websites.'}</span>
           <b>{progressPercent}%</b>
-          {run.status === 'running' && <button className="dh-cancel-button" type="button" title="Stop the current domain and hosting check run" onClick={onCancelRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel domain checks'}</button>}
+          {run?.status === 'running' && <button className="dh-cancel-button" type="button" title="Stop the current domain and hosting check run" onClick={onCancelRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel domain checks'}</button>}
         </div>
-        <div className="dh-progress-track" role="progressbar" aria-label="Domain check completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressPercent}><span style={{ width: `${progressPercent}%` }} /></div>
-      </div>}
-      <div className="dh-toolbar">
-        <label className="select-all-control">
-          <input className="site-select" type="checkbox" aria-label="Select all filtered domain sites" checked={allFilteredSelected} onChange={(event) => onSelectVisible(filtered.map((website) => website._id), event.target.checked)} disabled={loading || filtered.length === 0} />
-          <span>Select all sites</span>
-        </label>
-        <span className="dh-results-total">{filtered.length} of {websites.length} {websites.length === 1 ? 'site' : 'sites'}</span>
-        <input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter domains..." aria-label="Filter domain and hosting results" />
-        {selectedIds.length > 0 && <button className="dh-run-selected" type="button" onClick={onRunSelected} disabled={running || !workerOnline} title={!workerOnline ? 'Worker offline' : running ? 'A domain check is already running' : `Run domain checks for ${selectedIds.length} selected sites`}>Run selected ({selectedIds.length})</button>}
+        <div className="dh-progress-track" role="progressbar" aria-label="Domain check progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressPercent}><span style={{ width: `${progressPercent}%` }} /></div>
       </div>
     </div>
-    <div className="domain-sites-list">
+    <div className="section-heading domain-section-heading" id="domain-websites-list">
+      <div>
+        <h2>Websites</h2>
+        <p className="muted">{filtered.length} of {websites.length} {websites.length === 1 ? 'site' : 'sites'}{filter ? ' match your search' : ' in your inventory'}</p>
+      </div>
+      <div className="site-list-search-actions domain-search-actions">
+        <div className="search-field">
+          <input ref={searchInputRef} className="search" type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search domains..." aria-label="Search websites by name, URL or domain" />
+          {filter && <button className="search-clear" type="button" aria-label="Clear domain search" title="Clear the domain search" onClick={() => { setFilter(''); searchInputRef.current?.focus() }}>×</button>}
+        </div>
+        <button className="selection-mode-toggle" type="button" aria-pressed={selectionMode} title={selectionMode ? 'Finish selecting websites and clear the selection' : 'Select websites for bulk actions'} onClick={onToggleSelectionMode}>
+          <SiteActionIcon name="tick" />{selectionMode ? 'Done' : 'Select'}
+        </button>
+      </div>
+    </div>
+    {selectionMode && <div className="website-actions domain-website-actions">
+      <label className="select-all-control">
+        <input className="site-select" type="checkbox" aria-label="Select all filtered domain sites" title="Select or deselect every domain currently shown" checked={allFilteredSelected} onChange={(event) => onSelectVisible(filtered.map((website) => website._id), event.target.checked)} disabled={loading || filtered.length === 0} />
+        <span>Select all sites</span>
+      </label>
+      <button className="delete-button" type="button" title="Permanently remove the selected websites" onClick={onDeleteSelected} disabled={!selectedIds.length || deleting} aria-busy={selectedDeleteBusy}>
+        {selectedDeleteBusy && <span className="button-spinner" aria-hidden="true" />}{selectedDeleteBusy ? 'Deleting...' : `Delete selected (${selectedIds.length})`}
+      </button>
+      <button className="delete-button" type="button" title="Permanently remove every website from the shared list" onClick={onDeleteAll} disabled={deleting} aria-busy={allDeleteBusy}>
+        {allDeleteBusy && <span className="button-spinner" aria-hidden="true" />}{allDeleteBusy ? 'Deleting...' : 'Delete all'}
+      </button>
+    </div>}
+    <div className={`domain-sites-list${selectionMode ? ' is-select-mode' : ''}`}>
       {loading ? <p className="results-empty-state">Loading domain and hosting results...</p> : filtered.map((website, index) => {
         const domain = website.domainHosting || {}
         const result = domain.result
         const status = domain.status || 'not-checked'
         const expiry = result?.daysUntilExpiry
         const expiryTone = typeof expiry !== 'number' ? 'neutral' : expiry < 8 ? 'bad' : expiry < 31 ? 'warn' : 'ok'
+        const sslStatus = domainSslStatus(result)
         const expanded = expandedId === website._id
         const marked = selectedSet.has(website._id)
         const findings = result ? domainFindings(result) : []
+        const needsAttention = status === 'failed' || findings.some(({ level }) => level === 'critical' || level === 'warning')
         const addressRecords = [...(result?.dns?.addressRecords?.ipv4 || []), ...(result?.dns?.addressRecords?.ipv6 || [])]
-        return <article className="domain-site-card" id={`domain-result-${website._id}`} key={website._id}>
-          <div className="domain-site-controls">
-            <input className="site-select" type="checkbox" aria-label={`Select ${website.name} for domain check`} checked={marked} onChange={() => onToggleMark(website._id)} />
+        return <article className={`domain-site-card${needsAttention ? ' has-issues' : ''}`} id={`domain-result-${website._id}`} key={website._id}>
+          <div className={`domain-site-controls${selectionMode ? ' is-select-mode' : ''}`}>
+            {selectionMode && <input className="site-select" type="checkbox" aria-label={`Select ${website.name} for domain check`} checked={marked} onChange={() => onToggleMark(website._id)} />}
             <button type="button" className="domain-site-summary" aria-expanded={expanded} onClick={() => setExpandedId((current) => current === website._id ? null : website._id)}>
             <span className="domain-site-number">{String(index + 1).padStart(2, '0')}</span>
-            <span className="domain-site-identity"><strong>{website.name}</strong><small>{result?.domain || new URL(website.url).hostname}</small></span>
+            <span className="domain-site-identity"><strong>{website.name}</strong><small>{website.url}</small></span>
             <span className={`domain-state ${status}`}>{domainStatusLabel(status)}</span>
             <span className="domain-site-expiry"><small>Expiry</small><b className={expiryTone}>{result?.expiresAt ? `${displayDate(result.expiresAt)}${typeof expiry === 'number' ? ` · ${expiry} days` : ''}` : 'Unavailable'}</b></span>
-            <span className="domain-site-provider"><small>Visible network</small><b>{result?.hosting?.provider || 'Unavailable'}</b></span>
+            <span className="domain-site-provider"><small>Hosting · Country</small><b>{[result?.hosting?.provider, result?.hosting?.country].filter(Boolean).join(' · ') || 'Unavailable'}</b></span>
+            <span className={`domain-site-ssl ${sslStatus.tone}`}><small>SSL</small><b>{sslStatus.label}</b></span>
             <span className="domain-site-caret" aria-hidden="true">{expanded ? '−' : '+'}</span>
             </button>
             <button className="site-menu-trigger domain-site-menu-trigger" type="button" data-site-menu-trigger={website._id} aria-label={`Actions for ${website.name}`} aria-haspopup="dialog" aria-expanded={openSiteMenuId === website._id} onClick={(event) => openSiteMenuId === website._id ? closeWebsiteActions() : onOpenActions(event, website._id)}>
@@ -581,10 +640,11 @@ function ConfirmationDialog({ confirmation, onConfirm, onCancel }) {
   return <div className="confirmation-backdrop" onMouseDown={(event) => {
     if (event.target === event.currentTarget) onCancel()
   }}>
-    <section className="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmation-title" aria-describedby="confirmation-description">
+    <section className="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmation-title" aria-describedby={confirmation.note ? 'confirmation-description confirmation-note' : 'confirmation-description'}>
       <div className={`confirmation-icon ${confirmation.danger ? 'danger' : ''}`} aria-hidden="true">{confirmation.danger ? '!' : '?'}</div>
       <h2 id="confirmation-title">{confirmation.title}</h2>
       <p id="confirmation-description">{confirmation.description}</p>
+      {confirmation.note && <p className="confirmation-note" id="confirmation-note">{confirmation.note}</p>}
       <div className="confirmation-actions">
         <button className="confirmation-cancel" type="button" title="Close this prompt without making the change" ref={cancelButtonRef} onClick={onCancel}>Keep it</button>
         <button className={`confirmation-accept ${confirmation.danger ? 'danger' : ''}`} type="button" title={confirmation.description} ref={confirmButtonRef} onClick={onConfirm}>{confirmation.confirmLabel}</button>
@@ -1075,6 +1135,8 @@ function App() {
   const [googleSheetBusy, setGoogleSheetBusy] = useState(false)
   const [googleSheetSyncing, setGoogleSheetSyncing] = useState(false)
   const [domainSheetSyncing, setDomainSheetSyncing] = useState(false)
+  const [issueSheetBusy, setIssueSheetBusy] = useState(false)
+  const [issueSheetSyncingCategory, setIssueSheetSyncingCategory] = useState('')
   const [googleSheetMode, setGoogleSheetMode] = useState('new')
   const [googleSheetUrl, setGoogleSheetUrl] = useState('')
   const [googleSheetSetupOpen, setGoogleSheetSetupOpen] = useState(false)
@@ -1082,6 +1144,7 @@ function App() {
   const [selectedWebsiteIds, setSelectedWebsiteIds] = useState([])
   const [siteSelectionMode, setSiteSelectionMode] = useState(false)
   const [selectedDomainIds, setSelectedDomainIds] = useState([])
+  const [domainSelectionMode, setDomainSelectionMode] = useState(false)
   const [deletingWebsites, setDeletingWebsites] = useState(false)
   const [expandedWebsiteId, setExpandedWebsiteId] = useState(null)
   const [domainRun, setDomainRun] = useState(null)
@@ -1420,14 +1483,14 @@ function App() {
 
   // Keeps "N waiting" and sync problems on the sheet card up to date while results are being written.
   useEffect(() => {
-    if (!token || !(googleSheetStatus?.spreadsheetUrl || googleSheetStatus?.trafficSpreadsheetUrl)) return undefined
+    if (!token || !(googleSheetStatus?.spreadsheetUrl || googleSheetStatus?.trafficSpreadsheetUrl || googleSheetStatus?.issueSpreadsheetUrl)) return undefined
     const timer = setInterval(() => {
       if (document.visibilityState === 'hidden') return
       request('/google-sheets/status').then(setGoogleSheetStatus).catch(() => {})
     }, 8000)
     return () => clearInterval(timer)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, googleSheetStatus?.spreadsheetUrl, googleSheetStatus?.trafficSpreadsheetUrl])
+  }, [token, googleSheetStatus?.spreadsheetUrl, googleSheetStatus?.trafficSpreadsheetUrl, googleSheetStatus?.issueSpreadsheetUrl])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -1647,6 +1710,7 @@ function App() {
     const confirmed = await askForConfirmation({
       title: `Delete ${website.name}?`,
       description: 'This website and its check history will be permanently deleted. This action cannot be undone.',
+      note: SHARED_INVENTORY_DELETE_NOTE,
       confirmLabel: 'Delete website',
       danger: true
     })
@@ -1727,6 +1791,80 @@ function App() {
     }
   }
 
+  async function handleIssueFilterChange(category) {
+    setIssueFilter(category)
+    if (!category) return
+    if (!googleSheetStatus?.connected) {
+      setToolsOpen(true)
+      notifyError('Connect or reconnect Google before syncing Site Check issues.')
+      return
+    }
+    if (!googleSheetStatus?.issueSpreadsheetUrl) {
+      setToolsOpen(true)
+      notifyError('Create the independent Site Check Issues spreadsheet first. The selected category will sync after setup.')
+      return
+    }
+
+    setIssueSheetSyncingCategory(category)
+    try {
+      const result = await request('/google-sheets/issues/sync', {
+        method: 'POST',
+        body: JSON.stringify({ category })
+      })
+      setGoogleSheetStatus((current) => ({
+        ...current,
+        issueSpreadsheetUrl: result.spreadsheetUrl,
+        issueLastCategory: result.migrated ? 'All categories' : category,
+        issueLastSyncAt: new Date().toISOString(),
+        issueSyncError: null
+      }))
+      notifySuccess(result.migrated
+        ? 'All four issue tabs updated; Website Name removed from each tab.'
+        : `${result.rows} ${result.rows === 1 ? 'issue site' : 'issue sites'} synced to the ${category} tab.`)
+    } catch (error) {
+      notifyError(error.message)
+    } finally {
+      request('/google-sheets/status').then(setGoogleSheetStatus).catch(() => {})
+      setIssueSheetSyncingCategory('')
+    }
+  }
+
+  async function createIndependentIssueSheet() {
+    setIssueSheetBusy(true)
+    try {
+      const result = await request('/google-sheets/issues/create', { method: 'POST' })
+      setGoogleSheetStatus((current) => ({
+        ...current,
+        issueSpreadsheetUrl: result.spreadsheetUrl,
+        issueSyncError: null,
+        issueLastCategory: 'All categories',
+        issueLastSyncAt: new Date().toISOString()
+      }))
+      notifySuccess('Independent Site Check Issues spreadsheet created and populated.')
+    } catch (error) {
+      notifyError(error.message)
+      request('/google-sheets/status').then(setGoogleSheetStatus).catch(() => {})
+    } finally {
+      setIssueSheetBusy(false)
+    }
+  }
+
+  async function stopIndependentIssueSheetSync() {
+    setIssueSheetBusy(true)
+    try {
+      await request('/google-sheets/sync', {
+        method: 'DELETE',
+        body: JSON.stringify({ scope: 'issues' })
+      })
+      setGoogleSheetStatus((current) => ({ ...current, issueSpreadsheetUrl: null, issueSyncError: null }))
+      notifySuccess('Issue spreadsheet sync stopped. The Google Sheet was not deleted.')
+    } catch (error) {
+      notifyError(error.message)
+    } finally {
+      setIssueSheetBusy(false)
+    }
+  }
+
   async function copyWebsiteUrl(website) {
     setOpenSiteMenuId(null)
     try {
@@ -1791,7 +1929,12 @@ function App() {
   const selectedIdSet = new Set(selectedWebsiteIds)
   const toggleDomainSelection = useCallback((id) => {
     setSelectedDomainIds((current) => current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id])
+    setDomainSelectionMode(true)
   }, [])
+  function toggleDomainSelectionMode() {
+    if (domainSelectionMode) setSelectedDomainIds([])
+    setDomainSelectionMode((current) => !current)
+  }
   const selectVisibleDomains = useCallback((ids, checked) => {
     setSelectedDomainIds((current) => checked ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id)))
   }, [])
@@ -1801,6 +1944,7 @@ function App() {
     const confirmed = await askForConfirmation({
       title: `Delete ${selectedWebsiteIds.length} selected websites?`,
       description: 'Their check history will also be permanently deleted. This action cannot be undone.',
+      note: SHARED_INVENTORY_DELETE_NOTE,
       confirmLabel: 'Delete websites',
       danger: true
     })
@@ -1825,6 +1969,7 @@ function App() {
     const confirmed = await askForConfirmation({
       title: `Delete ${ids.length} selected websites?`,
       description: 'Their check history will also be permanently deleted. This action cannot be undone.',
+      note: SHARED_INVENTORY_DELETE_NOTE,
       confirmLabel: 'Delete websites',
       danger: true
     })
@@ -1846,6 +1991,7 @@ function App() {
     const confirmed = await askForConfirmation({
       title: 'Delete all websites?',
       description: 'All websites and their check history will be permanently deleted. This action cannot be undone.',
+      note: SHARED_INVENTORY_DELETE_NOTE,
       confirmLabel: 'Delete all',
       danger: true
     })
@@ -2023,7 +2169,7 @@ function App() {
           email: null,
           ...(websiteDestination === 'traffic'
             ? { trafficSpreadsheetUrl: null }
-            : { spreadsheetUrl: null, domainSpreadsheetUrl: null })
+            : { spreadsheetUrl: null, domainSpreadsheetUrl: null, issueSpreadsheetUrl: null })
         }))
         setGoogleSheetUrl('')
         setGoogleSheetSetupOpen(false)
@@ -2318,7 +2464,7 @@ function App() {
         <ol>{['Homepage', 'Desktop contact', 'Desktop news', 'Mobile contact', 'Mobile news'].map((label, index) => <li key={label}><b>{index + 1}</b>{label}</li>)}</ol>
         <p className="sc-key"><span><i className="ok" />Working</span><span><i className="warn" />Warning</span><span><i className="bad" />Failed</span><span><i className="none" />Not checked</span></p>
       </div>}
-      <CheckSummary websites={dashboard.websites} summaryFilter={summaryFilter} setSummaryFilter={setSummaryFilter} issueFilter={issueFilter} setIssueFilter={setIssueFilter} />
+      <CheckSummary websites={dashboard.websites} summaryFilter={summaryFilter} setSummaryFilter={setSummaryFilter} issueFilter={issueFilter} setIssueFilter={setIssueFilter} onIssueFilterChange={handleIssueFilterChange} issueSpreadsheetUrl={googleSheetStatus?.issueSpreadsheetUrl} issueSheetSyncingCategory={issueSheetSyncingCategory} onOpenIssueSheetSetup={() => setToolsOpen(true)} />
     </section>}
     <section className="workspace">
       <div className="main-column">
@@ -2334,12 +2480,18 @@ function App() {
             workerOnline={nbWorkerOnline}
             onRunAll={runAllDomainChecks}
             onCancelRun={cancelDomainHostingRun}
-            onRunSelected={() => runAllDomainChecks(selectedDomainIds)}
             onOpenSite={navigateSiteCheckDetails}
             selectedWebsiteId={domainExpandedWebsiteId}
             selectedIds={selectedDomainIds}
+            selectionMode={domainSelectionMode}
+            onToggleSelectionMode={toggleDomainSelectionMode}
             onToggleMark={toggleDomainSelection}
             onSelectVisible={selectVisibleDomains}
+            onDeleteSelected={deleteSelectedDomainWebsites}
+            onDeleteAll={deleteAllWebsites}
+            deleting={deletingWebsites}
+            selectedDeleteBusy={bulkDeleteKind === 'domain-selected'}
+            allDeleteBusy={bulkDeleteKind === 'all'}
             onOpenActions={openWebsiteActions}
             openSiteMenuId={openSiteMenuId}
             closeWebsiteActions={closeWebsiteActions}
@@ -2541,9 +2693,12 @@ function App() {
             : !googleSheetStatus.configured ? <p className="muted results-sheet-copy">Google Sheets is not configured on the server.</p>
               : !googleSheetStatus.connected ? <>
                 <p className="muted results-sheet-copy">Connect Google to save {websiteDestination === 'traffic' ? 'Traffic Check reports' : 'Site Check and Domain & Hosting results'} to a sheet.</p>
-                <button className="secondary" type="button" title="Connect a Google account to save results in Sheets" onClick={connectGoogleAccount} disabled={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}Connect Google account</button>
+                <GoogleConnectButton status={googleSheetStatus} busy={googleSheetBusy} onClick={connectGoogleAccount} />
               </> : <>
-                <p className="results-sheet-account">Connected as <strong>{googleSheetStatus.email}</strong></p>
+                <div className="results-sheet-account-row">
+                  <p className="results-sheet-account">Connected as <strong>{googleSheetStatus.email}</strong></p>
+                  <GoogleConnectButton status={googleSheetStatus} busy={googleSheetBusy} onClick={connectGoogleAccount} />
+                </div>
                 {openSheetUrl && <>
                   <a className="results-sheet-open" href={openSheetUrl} target="_blank" rel="noreferrer" title={`Open ${openSheetLabel} in a new tab`}>
                     <span>{openSheetLabel}</span><span aria-hidden="true">↗</span>
@@ -2588,6 +2743,31 @@ function App() {
                 {configuredSheetUrl && <button className="google-sheet-stop" type="button" title="Stop automatically syncing results to this spreadsheet" onClick={stopGoogleSheetSync} disabled={googleSheetBusy} aria-busy={googleSheetBusy}>{googleSheetBusy && <span className="button-spinner" aria-hidden="true" />}{googleSheetBusy ? 'Please wait...' : 'Stop syncing'}</button>}
               </>}
         </section>
+        {activeTab === 'site-check' && <section className="tool-panel results-sheet-panel issue-sheet-settings">
+          <div className="results-sheet-header">
+            <span className="results-sheet-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h4" /></svg>
+            </span>
+            <div><h2>Independent Site Check Issues</h2><p className="panel-sub">A separate workbook, not connected to the Site Check + Domain &amp; Hosting sheet</p></div>
+          </div>
+          {!googleSheetStatus ? <p className="muted results-sheet-copy">Checking Google Sheets connection…</p>
+            : !googleSheetStatus.configured ? <p className="muted results-sheet-copy">Google Sheets is not configured on the server.</p>
+              : !googleSheetStatus.connected ? <>
+                <p className="muted results-sheet-copy">Connect Google to create the independent issue workbook.</p>
+                <GoogleConnectButton status={googleSheetStatus} busy={googleSheetBusy} onClick={connectGoogleAccount} />
+              </> : googleSheetStatus.issueSpreadsheetUrl ? <>
+                <a className="results-sheet-open" href={googleSheetStatus.issueSpreadsheetUrl} target="_blank" rel="noreferrer" title="Open the independent Site Check Issues spreadsheet">
+                  <span>Open independent issue spreadsheet</span><span aria-hidden="true">↗</span>
+                </a>
+                {googleSheetStatus.issueLastCategory && <p className="results-sheet-copy">Last synced: {googleSheetStatus.issueLastCategory}{googleSheetStatus.issueLastSyncAt ? ` · ${displayDate(googleSheetStatus.issueLastSyncAt)}` : ''}</p>}
+                {googleSheetStatus.issueSyncError && <p className="results-sheet-problem" role="status">Issue sheet sync failed: {googleSheetStatus.issueSyncError}</p>}
+                <button className="google-sheet-stop" type="button" title="Stop syncing to this independent issue spreadsheet without deleting it" onClick={stopIndependentIssueSheetSync} disabled={issueSheetBusy} aria-busy={issueSheetBusy}>{issueSheetBusy ? 'Please wait...' : 'Stop issue-sheet sync'}</button>
+              </> : <>
+                <p className="muted results-sheet-copy">Create a new private workbook with separate tabs for Homepage load time, Homepage availability, News, and Contact. Existing issues are included; choosing a category in Results updates only its tab.</p>
+                <button className="secondary" type="button" onClick={createIndependentIssueSheet} disabled={issueSheetBusy} aria-busy={issueSheetBusy}>{issueSheetBusy && <span className="button-spinner" aria-hidden="true" />}{issueSheetBusy ? 'Creating issue spreadsheet...' : 'Create independent issue spreadsheet'}</button>
+                {googleSheetStatus.issueSyncError && <p className="results-sheet-problem" role="status">Issue sheet setup failed: {googleSheetStatus.issueSyncError}</p>}
+              </>}
+        </section>}
         <section className="tool-panel"><h2>Add a {websiteDestination === 'traffic' ? 'Traffic Check' : 'Site Check + Domain/Hosting'} website</h2><form onSubmit={addWebsite} aria-busy={addingWebsite}><input title="Optional label to identify this website in the list" placeholder="Display name (optional)" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} disabled={addingWebsite} /><input required title="Enter the website URL to monitor" placeholder="https://example.com" value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} disabled={addingWebsite} /><button className="secondary" type="submit" title="Add this website to monitoring" disabled={addingWebsite} aria-busy={addingWebsite}>{addingWebsite && <span className="button-spinner" aria-hidden="true" />}{addingWebsite ? 'Adding website...' : 'Add website'}</button></form></section>
         <section className="tool-panel"><h2>Import valid URLs</h2><form onSubmit={importUrls} aria-busy={importingUrls}><textarea rows="5" title="Enter one website URL per line, optionally using Name | URL" placeholder={'One URL per line\nName | https://example.com'} value={bulk} onChange={(event) => setBulk(event.target.value)} disabled={importingUrls} /><button className="secondary" type="submit" title="Add all valid URLs from the list" disabled={importingUrls} aria-busy={importingUrls}>{importingUrls && <span className="button-spinner" aria-hidden="true" />}{importingUrls ? 'Importing websites...' : 'Import valid URLs'}</button></form></section>
         <section className="tool-panel"><h2>Import websites from Google Sheets</h2><form onSubmit={importSheet} aria-busy={Boolean(sheetImportStatus)}><input required type="url" title="Paste a publicly viewable Google Sheet URL" placeholder="Paste Google Sheet URL" value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} disabled={Boolean(sheetImportStatus)} /><small className="muted">Set sharing to Anyone with the link, Viewer. Add a gid to choose a tab. Without a gid, the “All site(s)” tab is preferred; otherwise the first tab is used.</small><button className="secondary" type="submit" title="Read the sheet and add its valid website URLs" disabled={Boolean(sheetImportStatus)} aria-busy={Boolean(sheetImportStatus)}>{sheetImportStatus && <span className="button-spinner" aria-hidden="true" />}{sheetImportStatus === 'fetching' ? 'Reading Google Sheet...' : sheetImportStatus === 'saving' ? 'Adding websites...' : 'Import from Google Sheet'}</button></form></section>

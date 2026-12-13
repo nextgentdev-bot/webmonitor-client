@@ -7,7 +7,7 @@
    ========================================================================== */
 
 .page-site-check {
-  --sc-font: 'Inter', 'SF Pro Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sc-font: Verdana, Geneva, sans-serif;
   --sc-grad: linear-gradient(135deg, #2f5bea 0%, #6d4df2 100%);
   --sc-tile: color-mix(in srgb, var(--ink) 3%, var(--surface));
   --sc-tile-hover: color-mix(in srgb, var(--ink) 6%, var(--surface));
@@ -23,7 +23,7 @@ html[data-theme='dark'] .page-site-check {
   --sc-shadow-hover: 0 2px 4px rgba(0, 0, 0, .4), 0 24px 48px -24px rgba(0, 0, 0, .9);
 }
 
-/* Inter for the page content (top bar and dialogs keep their own look) */
+/* Match the app-wide body font used on Domain & Hosting. */
 .page-site-check :is(.sc-overview, .results-report, .section-heading, .website-actions, .site-list, .progress-filter-banner) {
   --font-ui: var(--sc-font);
   --font-data: var(--sc-font);
