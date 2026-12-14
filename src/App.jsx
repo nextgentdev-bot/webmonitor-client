@@ -2543,7 +2543,6 @@ function App() {
                   setOpenSiteMenuId(null)
                   setPauseReasonWebsite(activeMenuWebsite)
                 }} title="View the reason this website is paused"><SiteActionIcon name="info" />Why paused?</button>}
-                <button type="button" onClick={() => openChecksDialog(activeMenuWebsite)} disabled={!activeMenuWebsite.active} title={activeMenuWebsite.active ? 'Choose which website checks to pause' : 'Resume monitoring before changing individual checks'}><SiteActionIcon name="pause" />Pause specific checks</button>
                 <button type="button" title={activeMenuWebsite.active ? 'Stop monitoring and checking this website' : 'Resume monitoring and checking this website'} onClick={() => toggleWebsite(activeMenuWebsite)}><SiteActionIcon name={activeMenuWebsite.active ? 'pause' : 'play'} />{activeMenuWebsite.active ? 'Pause monitoring' : 'Resume monitoring'}</button>
                 <button className="danger" type="button" title="Permanently remove this website" onClick={() => deleteWebsite(activeMenuWebsite)} disabled={deletingWebsites}><SiteActionIcon name="delete" />Delete website</button>
               </nav>
