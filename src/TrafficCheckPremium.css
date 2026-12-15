@@ -126,8 +126,8 @@ html[data-theme='dark'] .page-traffic-check .tp-overview {
 
 /* KPI tiles */
 .page-traffic-check .tp-stats {
-  grid-area: stats; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
-  width: 100%; max-width: 640px; justify-self: center; min-width: 0;
+  grid-area: stats; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
+  width: 100%; max-width: 760px; justify-self: center; min-width: 0;
 }
 .page-traffic-check .tp-stat {
   position: relative; display: flex; flex-direction: column; justify-content: flex-start; gap: 7px; min-width: 0; min-height: 0;
@@ -335,6 +335,10 @@ html[data-theme='dark'] .page-traffic-check .tp-quick button.is-active { backgro
 .page-traffic-check .tp-card { position: relative; border: 0; border-bottom: 1px solid var(--pc-line); border-radius: 0; box-shadow: none; transition: background-color .16s ease; }
 .page-traffic-check .tp-card:last-child { border-bottom: 0; }
 .page-traffic-check .tp-card:hover { background: color-mix(in srgb, var(--accent) 3.2%, var(--surface)); border-color: var(--pc-line); box-shadow: none; }
+.page-traffic-check .tp-card.is-jump-highlight {
+  background: color-mix(in srgb, var(--accent) 19%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
+}
 .page-traffic-check .tp-card.is-busy .tp-card-head { background-image: none; animation: none; }
 .page-traffic-check .tp-card.is-busy::before {
   content: ''; position: absolute; inset: 14px auto 14px 0; width: 3px; border-radius: 2px; background: var(--pc-grad);
@@ -368,6 +372,13 @@ html[data-theme='dark'] .page-traffic-check .tp-quick button.is-active { backgro
   margin: 0 18px 18px; border: 1px solid var(--pc-border); border-top: 1px solid var(--pc-border);
   border-radius: 2px; background: var(--pc-tile); grid-template-columns: 320px minmax(0, 1fr);
 }
+.page-traffic-check .tp-paused-details {
+  display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  padding: 14px; border-bottom: 1px solid var(--pc-line); background: color-mix(in srgb, var(--idle-bg) 35%, var(--pc-tile));
+}
+.page-traffic-check .tp-paused-details .pause-reason-card { min-width: 0; }
+.page-traffic-check .tp-paused-details .tp-paused-resume { min-height: 42px; white-space: nowrap; }
+.page-traffic-check .tp-paused-resume .site-action-icon { width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; }
 .page-traffic-check .tp-controls { padding: 20px; gap: 22px; border-right: 1px solid var(--pc-line); background: transparent; }
 .page-traffic-check .tp-field-group h4 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
 .page-traffic-check .tp-field-help { font-size: 12.5px; }
@@ -428,7 +439,10 @@ html[data-theme='dark'] .page-traffic-check .tp-quick button.is-active { backgro
 /* ---- empty / skeleton ------------------------------------------------------ */
 .page-traffic-check .tp-empty { border-radius: 2px; border: 1px dashed var(--line-strong); }
 .page-traffic-check .tp-empty strong { font-family: var(--pc-display); }
-.page-traffic-check .tp-skeleton { height: 76px; border-radius: 2px; border-color: var(--pc-line); }
+.page-traffic-check .tp-site-skeleton-list {
+  overflow: hidden; border: 1px solid var(--pc-border); border-radius: 16px; background: var(--surface);
+}
+.page-traffic-check .tp-websites-results.is-select-mode .tp-site-skeleton-list { border-top: 0; border-radius: 0 0 16px 16px; }
 
 /* ==========================================================================
    Responsive
@@ -464,6 +478,8 @@ html[data-theme='dark'] .page-traffic-check .tp-quick button.is-active { backgro
   .page-traffic-check .tp-run-range-panel, .page-traffic-check .tp-intro { padding: 14px; }
   .page-traffic-check .tp-card-head { padding: 12px 12px 12px 14px; }
   .page-traffic-check .tp-card-body { margin: 0 10px 12px; }
+  .page-traffic-check .tp-paused-details { grid-template-columns: 1fr; gap: 10px; padding: 12px; }
+  .page-traffic-check .tp-paused-details .tp-paused-resume { justify-self: start; }
   .page-traffic-check .tp-controls { padding: 14px; }
   .page-traffic-check .tp-results { padding: 12px; }
   .page-traffic-check .tp-panel { padding: 14px; }
@@ -636,6 +652,8 @@ html[data-theme='dark'] .page-traffic-check .tp-quick button.is-active { backgro
   .page-traffic-check .tp-overview { border-radius: 0; }
   .page-traffic-check .tp-overview > .tp-run-range-panel { border-radius: 0; }
   .page-traffic-check .tp-cards { border-radius: 14px; }
+  .page-traffic-check .tp-site-skeleton-list { border-radius: 14px; }
+  .page-traffic-check .tp-websites-results.is-select-mode .tp-site-skeleton-list { border-radius: 0 0 14px 14px; }
 }
 .page-traffic-check .tp-stat {
   appearance: none; width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer;

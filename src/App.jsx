@@ -510,7 +510,7 @@ function reuseWebsites(previous, next) {
   return changed ? merged : previous
 }
 
-const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks, onOpenDomainHosting }) {
+const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected, highlighted, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks, onOpenDomainHosting }) {
   const check = website.active ? website.lastCheck : null
   const currentCheck = website.active ? website.currentCheck : null
   const issues = website.active ? check?.issues || [] : []
@@ -522,7 +522,7 @@ const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected,
   const rowStatusClass = rowStatus === 'processing' ? 'checking' : rowStatus === 'pending' ? 'queued' : rowStatus
   const rowPercent = website.active ? ['healthy', 'warning', 'critical'].includes(rowStatus) ? 100 : ['processing', 'cancelled'].includes(rowStatus) ? currentCheck?.progressPercent || 0 : 0 : 0
   const rowStage = !website.active ? 'Paused' : currentCheck?.progressStage || (rowPercent === 100 ? 'Complete' : rowStatus === 'not-checked' ? 'Not started' : rowStatusLabel)
-  return <article className={`site-entry ${website.active && (check?.status === 'warning' || check?.status === 'critical') ? 'has-issues' : ''}${busy ? ' is-busy' : ''}`} key={website._id} id={`result-${website._id}`} aria-busy={busy ? true : undefined}>
+  return <article className={`site-entry ${website.active && (check?.status === 'warning' || check?.status === 'critical') ? 'has-issues' : ''}${busy ? ' is-busy' : ''}${highlighted ? ' is-jump-highlight' : ''}`} key={website._id} id={`result-${website._id}`} aria-busy={busy ? true : undefined}>
     <div className={`site-row${selectionMode ? ' is-select-mode' : ''}`}>
       {selectionMode && <input className="site-select" type="checkbox" aria-label={`Select ${website.name}`} title={`Add ${website.name} to the selected websites`} checked={selected} onChange={() => onToggleSelect(website._id)} disabled={deleting || Boolean(busy)} />}
       <span className="site-number" aria-label={`Website ${index + 1}`}>{index + 1}</span>
@@ -1147,6 +1147,7 @@ function App() {
   const [domainSelectionMode, setDomainSelectionMode] = useState(false)
   const [deletingWebsites, setDeletingWebsites] = useState(false)
   const [expandedWebsiteId, setExpandedWebsiteId] = useState(null)
+  const [jumpedWebsiteId, setJumpedWebsiteId] = useState(null)
   const [domainRun, setDomainRun] = useState(null)
   const [domainRunBusy, setDomainRunBusy] = useState(false)
   const [cancelingDomainRun, setCancelingDomainRun] = useState(false)
@@ -1392,7 +1393,14 @@ function App() {
   function navigateSiteCheckDetails(websiteId) {
     navigate(APP_ROUTES.siteCheck)
     setExpandedWebsiteId(websiteId)
-    window.setTimeout(() => document.getElementById(`result-${websiteId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100)
+    window.setTimeout(() => jumpToSiteResult(websiteId), 100)
+  }
+
+  function jumpToSiteResult(websiteId) {
+    const row = document.getElementById(`result-${websiteId}`)
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setJumpedWebsiteId(websiteId)
   }
 
   function scrollToSection(id) {
@@ -2600,6 +2608,7 @@ function App() {
             index={websiteIndexById.get(website._id)}
             selectionMode={siteSelectionMode}
             selected={selectedIdSet.has(website._id)}
+            highlighted={jumpedWebsiteId === website._id}
             expanded={expandedWebsiteId === website._id}
             menuOpen={openSiteMenuId === website._id}
             deleting={deletingWebsites}
@@ -2631,7 +2640,7 @@ function App() {
           onDelete={deleteSelectedWebsites}
           onClear={() => setSelectedWebsiteIds([])}
           onRemove={toggleWebsiteSelection}
-          onJump={(id) => document.getElementById(`result-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+          onJump={jumpToSiteResult}
         />}
         {activeMenuWebsite && siteMenuPosition && <div className={`site-actions-backdrop ${siteMenuClosing ? 'is-closing' : ''}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeWebsiteActions()

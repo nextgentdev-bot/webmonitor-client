@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import './TrafficCheckPage.css'
 import './TrafficCheckPremium.css'
@@ -275,6 +275,69 @@ function TrafficSelectionBar({ items, count, activeCount, pausedCount, running, 
         {deleting ? <span className="button-spinner" aria-hidden="true" /> : <TrafficSelectionIcon name="delete" />}<span>{deleting ? 'Deleting…' : 'Delete'}</span>
       </button>
     </div>
+  </div>
+}
+
+function TrafficPauseDialog({ count, busy, onCancel, onSubmit }) {
+  const [reason, setReason] = useState('')
+  const textareaRef = useRef(null)
+  const trimmedReason = reason.trim()
+  const cancel = useEffectEvent(() => {
+    if (!busy) onCancel()
+  })
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement
+    const previousBodyOverflow = document.body.style.overflow
+    const previousHtmlOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+    textareaRef.current?.focus({ preventScroll: true })
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        cancel()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousHtmlOverflow
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus({ preventScroll: true })
+    }
+  }, [])
+
+  function submit(event) {
+    event.preventDefault()
+    if (trimmedReason && !busy) onSubmit(trimmedReason)
+  }
+
+  return <div className="confirmation-backdrop pause-dialog-backdrop" onMouseDown={(event) => {
+    if (event.target === event.currentTarget && !busy) onCancel()
+  }}>
+    <form className="confirmation-dialog pause-dialog" role="dialog" aria-modal="true" aria-labelledby="traffic-pause-title" aria-describedby="traffic-pause-description" onSubmit={submit}>
+      <button className="pause-detail-close" type="button" title="Close without pausing these websites" aria-label="Close pause dialog" onClick={onCancel} disabled={busy}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <div className="pause-dialog-icon" aria-hidden="true"><TrafficSelectionIcon name="pause" /></div>
+      <div className="pause-dialog-heading">
+        <span>Pause Traffic Check</span>
+        <h2 id="traffic-pause-title">{count} selected website{count === 1 ? '' : 's'}</h2>
+      </div>
+      <p id="traffic-pause-description">{count === 1 ? 'This website' : 'These websites'} will be skipped by Traffic Check until resumed.</p>
+      <label className="pause-reason-field" htmlFor="traffic-pause-reason">
+        <span>Pause reason <b>Required</b></span>
+        <textarea id="traffic-pause-reason" ref={textareaRef} value={reason} onChange={(event) => setReason(event.target.value)} rows="4" placeholder="Why are these websites paused?" maxLength="300" required />
+        <small><span>{trimmedReason ? `${reason.length}/300` : 'Please write a reason'}</span></small>
+      </label>
+      <div className="confirmation-actions">
+        <button className="confirmation-cancel" type="button" title="Close without pausing these websites" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="confirmation-accept" type="submit" title="Pause the selected websites" disabled={!trimmedReason || busy}>{busy ? 'Pausing…' : 'Pause websites'}</button>
+      </div>
+    </form>
   </div>
 }
 
@@ -1133,6 +1196,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const [selectionMode, setSelectionMode] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [bulkStatusUpdating, setBulkStatusUpdating] = useState('')
+  const [pauseDialogOpen, setPauseDialogOpen] = useState(false)
   const [starting, setStarting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [pageError, setPageError] = useState('')
@@ -1151,6 +1215,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const guideScrollTargetRef = useRef(null)
   const [guideHidden, setGuideHidden] = useState(readGuideHidden)
   const [openCards, setOpenCards] = useState({})
+  const [jumpedWebsiteId, setJumpedWebsiteId] = useState(null)
 
   useEffect(() => {
     const scrollTarget = guideScrollTargetRef.current
@@ -1240,11 +1305,20 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   )).length, [data?.websites])
   const filteredWebsites = useMemo(() => {
     const needle = websiteSearch.trim().toLowerCase()
-    return (data?.websites || []).filter((website) => {
+    const matches = (data?.websites || []).filter((website) => {
+      if (statusFilter === 'paused' && website.active) return false
       if (statusFilter === 'mapped' && !(website.active && isMapped(website))) return false
       if (statusFilter === 'unmapped' && !(website.active && !isMapped(website))) return false
       if (statusFilter === 'realtime' && !(website.active && website.traffic?.analyticsPropertyId && website.traffic?.realtimeUpdatedAt)) return false
       return !needle || `${website.name} ${website.url}`.toLowerCase().includes(needle)
+    })
+    const metric = (value) => Number.isFinite(Number(value)) ? Number(value) : 0
+    return matches.sort((left, right) => {
+      const leftAnalytics = left.traffic?.latest?.analytics
+      const rightAnalytics = right.traffic?.latest?.analytics
+      if (Boolean(leftAnalytics) !== Boolean(rightAnalytics)) return leftAnalytics ? -1 : 1
+      return metric(rightAnalytics?.sessions) - metric(leftAnalytics?.sessions)
+        || metric(rightAnalytics?.users) - metric(leftAnalytics?.users)
     })
   }, [data?.websites, websiteSearch, statusFilter])
   const unmappedCount = useMemo(() => (data?.websites || []).filter((website) => website.active && (
@@ -1524,33 +1598,46 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     }
   }
 
-  async function updateSelectedWebsiteStatus(action) {
+  async function updateSelectedWebsiteStatus(action, websiteIds = selectedWebsiteIds, pauseReason = '') {
+    const selectedIds = new Set(websiteIds)
     const websitesToUpdate = websites.filter((website) => (
-      selectedWebsiteIdSet.has(website._id)
+      selectedIds.has(website._id)
+      && (action === 'pause' ? website.active : !website.active)
       && !['pending', 'processing'].includes(website.traffic?.status)
       && updatingWebsiteId !== website._id
     ))
-    if (!websitesToUpdate.length) return
+    if (!websitesToUpdate.length) return false
 
     setBulkStatusUpdating(action)
     try {
       const result = await request('/traffic/sites/bulk-action', {
         method: 'POST',
-        body: JSON.stringify({ action, ids: websitesToUpdate.map((website) => website._id) })
+        body: JSON.stringify({
+          action,
+          ids: websitesToUpdate.map((website) => website._id),
+          ...(action === 'pause' ? { pauseReason } : {})
+        })
       })
       if (result.updated) {
         const verb = action === 'pause' ? 'paused' : 'resumed'
-        toast.success(`${result.updated} selected Traffic Check website${result.updated === 1 ? '' : 's'} ${verb}.`)
+        toast.success(`${result.updated} Traffic Check website${result.updated === 1 ? '' : 's'} ${verb}.`)
       } else {
         toast('No selected websites could be updated.')
       }
       if (result.skipped) toast(`${result.skipped} busy or unavailable website${result.skipped === 1 ? ' was' : 's were'} skipped.`)
       await loadStatus()
+      return Boolean(result.updated)
     } catch (error) {
       toast.error(error.message)
+      return false
     } finally {
       setBulkStatusUpdating('')
     }
+  }
+
+  async function submitPauseReason(reason) {
+    const updated = await updateSelectedWebsiteStatus('pause', selectedWebsiteIds, reason)
+    if (updated) setPauseDialogOpen(false)
   }
 
   async function cancelRun() {
@@ -1616,6 +1703,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     .map((website) => website._id)
   const selectedActiveCount = selectedIdleWebsites.filter((website) => website.active).length
   const selectedPausedCount = selectedIdleWebsites.filter((website) => !website.active).length
+  const selectedActiveWebsites = selectedIdleWebsites.filter((website) => website.active)
   const activeCount = websites.filter((website) => website.active).length
   const hasAnyReport = websites.some((website) => website.traffic?.analytics || website.traffic?.searchConsole || website.traffic?.customReport)
   const defaultCardOpen = websites.length <= 3
@@ -1631,10 +1719,17 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   }
 
   function filterFromSummary(filter) {
-    setStatusFilter(filter)
+    setStatusFilter((current) => current === filter ? 'all' : filter)
     window.requestAnimationFrame(() => {
       websiteListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
+  }
+
+  function jumpToTrafficWebsite(websiteId) {
+    const row = document.getElementById(`traffic-site-${websiteId}`)
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setJumpedWebsiteId(websiteId)
   }
 
   function toggleWebsiteSelection(websiteId) {
@@ -1683,7 +1778,12 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
           <button type="button" className="tp-stat" aria-label={`Show ${unmappedCount} websites that need setup`} aria-pressed={statusFilter === 'unmapped'} onClick={() => filterFromSummary('unmapped')}>
             <span>Needs setup</span>
             <strong className={unmappedCount ? 'is-warn' : 'is-ok'}>{numberFormat.format(unmappedCount)}</strong>
-            <small>{pausedCount} paused</small>
+            <small>not matched to Google</small>
+          </button>
+          <button type="button" className="tp-stat" aria-label={`Show ${pausedCount} paused websites`} aria-pressed={statusFilter === 'paused'} onClick={() => filterFromSummary('paused')}>
+            <span>Paused</span>
+            <strong className={pausedCount ? 'is-warn' : 'is-ok'}>{numberFormat.format(pausedCount)}</strong>
+            <small>click to view</small>
           </button>
           <div className="tp-stat is-static">
             <span>Active users · 30 min</span>
@@ -1813,7 +1913,14 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
         </div>}
 
         {loading
-          ? <div className="tp-skeletons" aria-busy="true">{[0, 1, 2].map((item) => <div key={item} className="tp-skeleton" />)}</div>
+          ? <div className="site-list-skeleton tp-site-skeleton-list" role="status" aria-label="Loading Traffic Check websites">
+            {Array.from({ length: 4 }, (_, index) => <div className="site-skeleton" key={index} aria-hidden="true">
+              <span className="skeleton-block skeleton-dot" />
+              <span className="skeleton-block skeleton-name" />
+              <span className="skeleton-block skeleton-badge" />
+              <span className="skeleton-block skeleton-line" />
+            </div>)}
+          </div>
           : !websites.length
             ? <div className="tp-empty"><Icon name="globe" /><strong>No websites in Traffic Check yet</strong><p>Open “Add / Import”, choose the Traffic Check destination, and add your first website.</p></div>
             : !filteredWebsites.length
@@ -1857,7 +1964,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                 report.searchConsoleOverviewError && `Search Console chart: ${report.searchConsoleOverviewError}`,
                 traffic.realtimeError && `Live visitors: ${traffic.realtimeError}`
               ].filter(Boolean)
-              return <article id={`traffic-site-${website._id}`} key={website._id} className={`tp-card${!website.active ? ' is-paused' : ''}${busy ? ' is-busy' : ''}`}>
+              return <article id={`traffic-site-${website._id}`} key={website._id} className={`tp-card${!website.active ? ' is-paused' : ''}${busy ? ' is-busy' : ''}${jumpedWebsiteId === website._id ? ' is-jump-highlight' : ''}`}>
                 <header className="tp-card-head">
                   <div className="tp-card-id">
                     {selectionMode && <input className="site-select" type="checkbox" checked={selectedWebsiteIdSet.has(website._id)} onChange={() => toggleWebsiteSelection(website._id)} disabled={busy || bulkDeleting} aria-label={`Select ${website.name} for bulk removal`} />}
@@ -1884,6 +1991,16 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                 </header>
 
                 {open && <div className="tp-card-body" id={bodyId}>
+                  {!website.active && <div className="tp-paused-details">
+                    <div className="pause-reason-card">
+                      <span>Pause reason</span>
+                      <strong>{website.pauseReason || 'No pause reason recorded.'}</strong>
+                      {website.pausedAt && <small>Paused {new Date(website.pausedAt).toLocaleString()}</small>}
+                    </div>
+                    <button className="tp-btn tp-btn-ghost tp-paused-resume" type="button" onClick={() => updateSelectedWebsiteStatus('resume', [website._id])} disabled={busy || Boolean(bulkStatusUpdating)} title={`Resume ${website.name}`}>
+                      <TrafficSelectionIcon name="resume" />Resume website
+                    </button>
+                  </div>}
                   <aside className="tp-controls">
                     <div className="tp-field-group">
                       <h4>1. Match to Google</h4>
@@ -1973,6 +2090,12 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
               })}</div>}
       </div>
     </section>
+    {pauseDialogOpen && <TrafficPauseDialog
+      count={selectedActiveWebsites.length}
+      busy={bulkStatusUpdating === 'pause'}
+      onCancel={() => setPauseDialogOpen(false)}
+      onSubmit={submitPauseReason}
+    />}
     {selectionMode && selectedWebsiteItems.length > 0 && <TrafficSelectionBar
       items={selectedWebsiteItems}
       count={selectedWebsiteItems.length}
@@ -1986,12 +2109,12 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       deleting={bulkDeleting}
       deleteDisabled={!deletableSelectedCount}
       onRun={() => startRun(selectedRunnableWebsiteIds)}
-      onPause={() => updateSelectedWebsiteStatus('pause')}
+      onPause={() => setPauseDialogOpen(true)}
       onResume={() => updateSelectedWebsiteStatus('resume')}
       onDelete={deleteSelectedWebsites}
       onClear={() => setSelectedWebsiteIds([])}
       onRemove={(websiteId) => setSelectedWebsiteIds((current) => current.filter((id) => id !== websiteId))}
-      onJump={(websiteId) => document.getElementById(`traffic-site-${websiteId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+      onJump={jumpToTrafficWebsite}
     />}
   </section>
 }

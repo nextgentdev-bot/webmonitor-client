@@ -379,6 +379,7 @@ html[data-theme='dark'] .theme-toggle svg circle { fill: currentColor; stroke: n
 .site-entry { position: relative; border-bottom: 1px solid var(--line); transition: background-color .12s ease; }
 .site-entry:last-child { border-bottom: 0; }
 .site-entry:hover { background: var(--surface-2); }
+.site-entry.is-jump-highlight { background-color: color-mix(in srgb, var(--accent) 19%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent); }
 .site-entry.has-issues::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--seg-bad); }
 .site-row {
   display: grid; align-items: center; column-gap: 14px;

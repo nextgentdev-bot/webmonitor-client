@@ -275,6 +275,11 @@ html[data-theme='dark'] body:has(.page-site-check) {
 .page-site-check .site-entry { border-bottom: 1px solid var(--pc-line); transition: background-color .16s ease; }
 .page-site-check .site-entry:hover { background: color-mix(in srgb, var(--accent) 3.2%, var(--surface)); }
 .page-site-check .site-entry.has-issues { background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 5%, transparent), transparent 38%); }
+.page-site-check .site-entry.is-jump-highlight,
+.page-site-check .site-entry.has-issues.is-jump-highlight {
+  background: color-mix(in srgb, var(--accent) 19%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
+}
 .page-site-check .site-entry.has-issues::before {
   inset: 14px auto 14px 0; width: 3px; border-radius: 2px; background: var(--pc-grad-bad);
 }

@@ -48,7 +48,7 @@ html[data-theme='dark'] .tp {
 /* single-column grids must be allowed to shrink below their content width,
    otherwise nowrap text / buttons push the whole page wider than the screen */
 .tp, .tp-list, .tp-cards, .tp-intro, .tp-run-range-panel, .tp-period, .tp-results, .tp-panel,
-.tp-progress, .tp-skeletons, .tp-field-group, .tp-field, .tp-chart, .tp-card-title, .tp-controls,
+.tp-progress, .tp-field-group, .tp-field, .tp-chart, .tp-card-title, .tp-controls,
 .tp-hero-copy, .tp-hero-side, .tp-stat, .tp-kpi, .tp-steps li > div { grid-template-columns: minmax(0, 1fr); }
 
 .tp h2, .tp h3, .tp h4, .tp h5, .tp p, .tp dl, .tp dd, .tp ol, .tp ul { margin: 0; }
@@ -146,7 +146,7 @@ html[data-theme='dark'] .tp {
 .tp-glossary dd { color: var(--muted); font-size: 14px; line-height: 1.55; }
 
 /* ---- stat tiles ----------------------------------------------------------- */
-.tp-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.tp-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 .tp-stat { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--tp-radius); background: var(--surface); box-shadow: var(--tp-shadow); }
 .tp-stat > span { color: var(--muted); font-size: 13.5px; font-weight: 500; }
 .tp-stat > strong { display: flex; align-items: center; gap: 10px; font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -450,9 +450,6 @@ html[data-theme='dark'] .tp-chart-key.is-impressions { background: #a78bfa; }
 .tp-empty .tp-icon { width: 36px; height: 36px; margin-bottom: 6px; color: var(--tp-ga); }
 .tp-empty strong { color: var(--ink); font-size: 17px; }
 .tp-empty p { max-width: 46ch; font-size: 14px; }
-.tp-skeletons { display: grid; gap: 18px; }
-.tp-skeleton { height: 120px; border-radius: var(--tp-radius); border: 1px solid var(--line); background: linear-gradient(100deg, var(--surface) 30%, var(--tp-tile-hover) 50%, var(--surface) 70%) 0 0 / 220% 100%; animation: tp-sweep 1.5s linear infinite; }
-
 /* ---- spinner -------------------------------------------------------------- */
 .tp-spin { display: inline-grid; place-items: center; animation: tp-rotate .8s linear infinite; }
 .tp-spin-sm { width: 15px; height: 15px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
