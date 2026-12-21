@@ -8,8 +8,8 @@
    ========================================================================== */
 
 .page-site-check {
-  --pc-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --pc-text: Verdana, Geneva, sans-serif;
+  --pc-display: var(--font-ui);
+  --pc-text: var(--font-ui);
   --pc-grad: linear-gradient(135deg, #3b63f0 0%, #6d4df2 100%);
   --pc-grad-ok: linear-gradient(90deg, #10b981 0%, #2dd4bf 100%);
   --pc-grad-bad: linear-gradient(90deg, #f43f5e 0%, #ef4444 100%);

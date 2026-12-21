@@ -5,8 +5,8 @@
    check results only; the cyan accent is used for dark-theme navigation and progress.
    ========================================================================== */
 :root {
-  --font-ui: Verdana, Geneva, sans-serif;
-  --font-data: Verdana, Geneva, sans-serif;
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-data: var(--font-ui);
 
   --canvas: #eef1f6;
   --surface: #ffffff;
@@ -178,15 +178,17 @@ input:disabled, textarea:disabled { opacity: .6; cursor: wait; }
 .float-title { font-size: 16px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
 .topbar-float > .top-nav { flex: none; }
 .topbar-float > .top-nav a { padding: 6px 14px; text-align: center; }
-/* summary cluster sits just left of the section tabs; every item is clickable */
+/* Summary cluster sits just left of the section tabs. */
 .nb-summary { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
 .nb-stat { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--muted); font-size: 12px; white-space: nowrap; transition: background-color .15s ease, border-color .15s ease; }
 .nb-stat strong { color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .nb-stat i { align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .nb-stat.ok i, .nb-chip.ok i, .nb-tile.ok i { background: var(--ok); }
 .nb-stat.bad i, .nb-chip.bad i, .nb-tile.bad i { background: var(--bad); }
+.nb-stat.warn i, .nb-chip.warn i, .nb-tile.warn i { background: var(--warn); }
 .nb-stat.ok strong { color: var(--ok); }
 .nb-stat.bad strong { color: var(--bad); }
+.nb-stat.warn strong { color: var(--warn); }
 .nb-stat:hover, .nb-progress:hover { background: var(--surface-3); border-color: var(--line-strong); }
 .nb-stat[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .nb-progress { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid transparent; border-radius: 99px; color: var(--muted); }
@@ -923,6 +925,7 @@ html[data-theme='dark'] .theme-toggle svg circle { fill: currentColor; stroke: n
   .nb-tile:last-child:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
   .nb-tile.ok strong { color: var(--ok); }
   .nb-tile.bad strong { color: var(--bad); }
+  .nb-tile.warn strong { color: var(--warn); }
   .nb-tile:hover { background: var(--surface-2); }
   .nb-tile[aria-pressed='true'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
   .nb-menu-progress { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); text-align: left; }

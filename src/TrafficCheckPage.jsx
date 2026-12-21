@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import toast from 'react-hot-toast'
 import './TrafficCheckPage.css'
 import './TrafficCheckPremium.css'
+import './TrafficCheckReport.css'
 
 const numberFormat = new Intl.NumberFormat()
 const compactFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
@@ -33,14 +34,9 @@ function addDays(isoDate, days) {
 const ANALYTICS_RANGE_PRESETS = [
   { key: 'today', label: 'Today' },
   { key: 'yesterday', label: 'Yesterday' },
-  { key: 'week', label: 'This week' },
   { key: '7d', label: 'Last 7 days' },
-  { key: 'lastWeek', label: 'Last week' },
   { key: '28d', label: 'Last 28 days' },
-  { key: '30d', label: 'Last 30 days' },
-  { key: '90d', label: 'Last 90 days' },
-  { key: 'month', label: 'This month' },
-  { key: 'lastMonth', label: 'Last month' }
+  { key: '90d', label: 'Last 90 days' }
 ]
 
 const SEARCH_CONSOLE_RANGE_PRESETS = [
@@ -109,21 +105,11 @@ function presetRange(source, key, today, searchConsoleToday = today) {
     return null
   }
   const yesterday = addDays(today, -1)
-  const weekday = new Date(`${today}T00:00:00.000Z`).getUTCDay()
-  const weekStart = addDays(today, -weekday)
-  const lastWeekEnd = addDays(weekStart, -1)
-  const currentMonthStart = `${today.slice(0, 8)}01`
-  const lastMonthEnd = addDays(currentMonthStart, -1)
   if (key === 'today') return [today, today]
   if (key === 'yesterday') return [yesterday, yesterday]
-  if (key === 'week') return [weekStart, today]
   if (key === '7d') return [addDays(yesterday, -6), yesterday]
-  if (key === 'lastWeek') return [addDays(lastWeekEnd, -6), lastWeekEnd]
   if (key === '28d') return [addDays(yesterday, -27), yesterday]
-  if (key === '30d') return [addDays(yesterday, -29), yesterday]
   if (key === '90d') return [addDays(yesterday, -89), yesterday]
-  if (key === 'month') return [currentMonthStart, today]
-  if (key === 'lastMonth') return [`${lastMonthEnd.slice(0, 7)}-01`, lastMonthEnd]
   return null
 }
 
@@ -187,6 +173,7 @@ function Icon({ name }) {
     users: <><circle cx="9" cy="8" r="3.2" /><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6" /><path d="M18 14.2c1.8.6 2.7 2.2 3 4.8" /></>,
     check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
     chevron: <path d="m6 9 6 6 6-6" />,
+    filter: <path d="M4 5h16l-6.5 7.2v5.3L10.5 19v-6.8L4 5Z" />,
     help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.9" /><path d="M12 17h.01" /></>,
     calendar: <><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M8 3v4M16 3v4" /></>,
     rows: <><path d="M4 6h16M4 12h16M4 18h16" /></>
@@ -341,6 +328,43 @@ function TrafficPauseDialog({ count, busy, onCancel, onSubmit }) {
   </div>
 }
 
+function SourceMark({ kind }) {
+  return <span className={`tp-source-mark is-${kind}`} aria-hidden="true">
+    {kind === 'ga'
+      ? <svg viewBox="0 0 24 24"><rect x="4" y="12" width="4" height="8" rx="2" /><rect x="10" y="7" width="4" height="13" rx="2" /><rect x="16" y="3" width="4" height="17" rx="2" /></svg>
+      : <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /><path d="m8.5 12 2 -2 1.5 1.5 2.5 -3" /></svg>}
+  </span>
+}
+
+function KpiSparkline({ daily, dailyKey }) {
+  if (!dailyKey || !Array.isArray(daily) || daily.length < 2) return null
+  const rows = [...daily].sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  const values = rows.map((row) => Number(row[dailyKey]) || 0)
+  const width = 120
+  const height = 32
+  const maximum = Math.max(1, ...values)
+  const points = values.map((value, index) => ({
+    x: 2 + index * (width - 4) / (values.length - 1),
+    y: height - 3 - value / maximum * (height - 8)
+  }))
+  const line = smoothPath(points, 2, height - 2)
+  const area = `${line} L${points[points.length - 1].x},${height} L${points[0].x},${height} Z`
+  return <svg className="tp-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+    <path className="tp-spark-area" d={area} />
+    <path className="tp-spark-line" d={line} />
+  </svg>
+}
+
+function Fold({ label, children, className = '' }) {
+  const [open, setOpen] = useState(false)
+  return <div className={`tp-fold${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`}>
+    <button type="button" className="tp-fold-toggle" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+      <span>{open ? 'Hide' : 'Show'} {label}</span><Icon name="chevron" />
+    </button>
+    {open && <div className="tp-fold-body">{children}</div>}
+  </div>
+}
+
 function Delta({ value, previous }) {
   if (previous == null) return null
   if (previous === 0 && value === 0) return <span className="tp-delta is-flat">no change</span>
@@ -371,9 +395,9 @@ function Kpi({ label, value, previous, hint, formatValue }) {
   </div>
 }
 
-function BreakdownList({ title, rows, totalSessions }) {
-  return <section className="tp-breakdown">
-    <h5>{title}</h5>
+function BreakdownList({ title, rows, totalSessions, tone = 'channels' }) {
+  return <section className={`tp-breakdown is-${tone}`}>
+    <h5>{title}<small>by sessions</small></h5>
     {!rows?.length
       ? <small className="tp-muted">No breakdown data for this period.</small>
       : <ul>{rows.map((row) => {
@@ -429,7 +453,7 @@ function SearchPerformanceChart({ daily, startDate, endDate, dataState, selected
     ? [...(daily || [])].sort((first, second) => Date.parse(first.hour) - Date.parse(second.hour))
     : dailyValues
   const width = 720
-  const height = 210
+  const height = 165
   const left = 44
   const right = width - 48
   const top = 28
@@ -597,8 +621,8 @@ function AnalyticsPanel({
   return <section className="tp-panel tp-panel-ga" aria-label="Website visitors from GA4">
     <header className="tp-panel-head">
       <div className="tp-source">
-        <span className="tp-source-badge is-ga">GA4</span>
-        <div><strong>Website visitors</strong><small>People who opened your website · from Google Analytics</small></div>
+        <SourceMark kind="ga" />
+        <div><strong>Website visitors<em className="tp-source-tag is-ga">GA4</em></strong><small>People who opened your website · from Google Analytics</small></div>
       </div>
       <span className="tp-period-tag">{label ? `${label} · ` : ''}{formatRange(startDate, endDate)}</span>
     </header>
@@ -609,7 +633,7 @@ function AnalyticsPanel({
           const previous = comparison?.[metric.key]
           return <div
             key={index}
-            className={`tp-kpi tp-kpi-configurable${index === activeMetricSlot ? ' tp-kpi-selected' : ''}`}
+            className={`tp-kpi tp-kpi-configurable is-slot-${index}${index === activeMetricSlot ? ' tp-kpi-selected' : ''}`}
             role="group"
             aria-label={`Metric detail ${index + 1}: ${metric.label}`}
             onClick={() => setActiveMetricSlot(index)}
@@ -642,19 +666,22 @@ function AnalyticsPanel({
                 {value != null && <Delta value={Number(value)} previous={previous == null ? null : Number(previous)} />}
                 {metric.key === 'activeUsers' && <small>Distinct active users in this period</small>}
               </span>
+              <KpiSparkline daily={daily} dailyKey={metric.dailyKey} />
             </button>
           </div>
         })}
       </div>
-      <AnalyticsTrendChart
-        daily={daily}
-        previousDaily={comparisonDaily}
-        startDate={startDate}
-        endDate={endDate}
-        previousStartDate={comparisonStartDate}
-        previousEndDate={comparisonEndDate}
-        metric={selectedMetric}
-      />
+      <Fold label="trend chart" className="tp-fold-flush">
+        <AnalyticsTrendChart
+          daily={daily}
+          previousDaily={comparisonDaily}
+          startDate={startDate}
+          endDate={endDate}
+          previousStartDate={comparisonStartDate}
+          previousEndDate={comparisonEndDate}
+          metric={selectedMetric}
+        />
+      </Fold>
     </div>
     {comparison && comparisonStartDate && <small className="tp-note">▲ ▼ show the change compared with {formatRange(comparisonStartDate, comparisonEndDate)}.</small>}
     <details className="tp-extra-metrics">
@@ -676,10 +703,12 @@ function AnalyticsPanel({
       updatedAt={realtimeUpdatedAt}
       error={realtimeUpdatedAt ? realtimeError : realtimeError || analytics.realtimeError}
     />
-    {overview && <div className="tp-breakdowns">
-      <BreakdownList title="Where visitors come from" rows={overview.channels} totalSessions={analytics.sessions} />
-      <BreakdownList title="Visitors by country" rows={overview.countries} totalSessions={analytics.sessions} />
-    </div>}
+    {overview && <Fold label="traffic sources & countries">
+      <div className="tp-breakdowns">
+        <BreakdownList title="Where visitors come from" rows={overview.channels} totalSessions={analytics.sessions} tone="channels" />
+        <BreakdownList title="Visitors by country" rows={overview.countries} totalSessions={analytics.sessions} tone="countries" />
+      </div>
+    </Fold>}
     {metricPickerOpen && <div
       className="tp-metric-dialog-backdrop"
       onMouseDown={(event) => {
@@ -764,7 +793,7 @@ function AnalyticsTrendChart({ daily, previousDaily, startDate, endDate, previou
   const previousValues = valuesForRange(previousDaily, previousStartDate, previousEndDate)
   if (!currentValues.length) return null
   const width = 720
-  const height = 190
+  const height = 150
   const left = 44
   const right = width - 18
   const top = 20
@@ -906,11 +935,13 @@ function AnalyticsRealtimePanel({ activeUsers, breakdown, minutes: liveMinutes, 
   return <section className="tp-ga-realtime" aria-label="GA4 realtime report">
     <div className="tp-ga-realtime-main">
       <div className="tp-chart-head">
-        <strong>Active users in last 30 minutes</strong>
+        <strong className="tp-live-title"><i className="tp-live-dot" aria-hidden="true" />Active users in last 30 minutes</strong>
         <span className="tp-chart-legend">{updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : 'Waiting for the latest realtime snapshot'}</span>
       </div>
-      <strong className="tp-ga-realtime-total">{displayNumber(activeUsers)}</strong>
-      <small className="tp-muted">Active users by minute · refreshes about once a minute</small>
+      <div className="tp-ga-realtime-figure">
+        <strong className="tp-ga-realtime-total">{displayNumber(activeUsers)}</strong>
+        <small className="tp-muted">Active users by minute · refreshes about once a minute</small>
+      </div>
       {error
         ? <p className="tp-alert is-error">{error}</p>
         : <div
@@ -957,8 +988,8 @@ function SearchConsolePanel({ searchConsole, daily, startDate, endDate, label, d
   return <section className="tp-panel tp-panel-sc" aria-label="Google Search performance from Search Console">
     <header className="tp-panel-head">
       <div className="tp-source">
-        <span className="tp-source-badge is-sc">GSC</span>
-        <div><strong>Google Search</strong><small>How your website shows up in Google results · from Search Console</small></div>
+        <SourceMark kind="sc" />
+        <div><strong>Google Search<em className="tp-source-tag is-sc">GSC</em></strong><small>How your website shows up in Google results · from Search Console</small></div>
       </div>
       <span className="tp-period-tag">{dataState === 'hourly_all' ? '24 hours · Latest available' : `${label ? `${label} · ` : ''}${formatRange(startDate, endDate)}`}</span>
     </header>
@@ -988,15 +1019,17 @@ function SearchConsolePanel({ searchConsole, daily, startDate, endDate, label, d
         </button>
       })}
     </div>
-    <p className="tp-sc-chart-hint">Click a metric card to show or hide its line. Hover the chart to see values for selected metrics.</p>
-    {Array.isArray(daily) && <SearchPerformanceChart
-      daily={daily}
-      startDate={startDate}
-      endDate={endDate}
-      dataState={dataState}
-      selectedMetricKeys={selectedMetricKeys}
-    />}
-    {dataState === 'hourly_all' && <small className="tp-hint">Recent hourly data can be incomplete and may change before Google finalizes it.</small>}
+    {Array.isArray(daily) && <Fold label={dataState === 'hourly_all' ? 'hourly chart' : 'day-by-day chart'}>
+      <p className="tp-sc-chart-hint">Click a metric card to show or hide its line. Hover the chart to see values for selected metrics.</p>
+      <SearchPerformanceChart
+        daily={daily}
+        startDate={startDate}
+        endDate={endDate}
+        dataState={dataState}
+        selectedMetricKeys={selectedMetricKeys}
+      />
+      {dataState === 'hourly_all' && <small className="tp-hint">Recent hourly data can be incomplete and may change before Google finalizes it.</small>}
+    </Fold>}
   </section>
 }
 
@@ -1013,7 +1046,19 @@ function isMapped(website) {
   return Boolean(website.traffic?.analyticsPropertyId || website.traffic?.searchConsoleSiteUrl)
 }
 
-function PeriodPicker({ today, searchConsoleToday, ranges, analyticsPreset, searchConsolePreset, onQuick, onPreset, onField, disabled, labelSuffix = '', hourlySearchConsole = false, dateModal = false }) {
+function trafficSortValue(website, sortMode) {
+  const traffic = website.traffic || {}
+  const latest = traffic.latest
+  const searchConsole = latest?.searchConsole || traffic.searchConsole || traffic.customReport?.searchConsole
+  if (sortMode === 'ga-visits' || sortMode === 'high-reach') return latest?.analytics?.sessions
+  if (sortMode === 'ga-visitors') return latest?.analytics?.users
+  if (sortMode === 'gsc-clicks') return searchConsole?.clicks
+  if (sortMode === 'gsc-impressions') return searchConsole?.impressions
+  if (sortMode === 'live-users') return traffic.realtimeActiveUsers ?? traffic.analytics?.realtimeActiveUsers
+  return null
+}
+
+function PeriodPicker({ today, searchConsoleToday, ranges, analyticsPreset, searchConsolePreset, onQuick, onPreset, onField, disabled, labelSuffix = '', hourlySearchConsole = false, dateModal = false, showMore = false }) {
   const [showDates, setShowDates] = useState(false)
   const [visibleCustomDates, setVisibleCustomDates] = useState({ analytics: false, searchConsole: false })
   const dateDialogRef = useRef(null)
@@ -1097,7 +1142,7 @@ function PeriodPicker({ today, searchConsoleToday, ranges, analyticsPreset, sear
           : option.label
         return <button key={option.key} type="button" className={activeQuick === option.key ? 'is-active' : ''} aria-pressed={activeQuick === option.key} title={hint} onClick={() => onQuick(option.key)} disabled={disabled}>{label}</button>
       })}
-      <button type="button" className={!activeQuick ? 'is-active' : ''} aria-pressed={!activeQuick} onClick={() => setShowDates(true)} disabled={disabled}>More</button>
+      {showMore && <button type="button" className={!activeQuick ? 'is-active' : ''} aria-pressed={!activeQuick} onClick={() => setShowDates(true)} disabled={disabled}>More</button>}
     </div>
     {!dateModal && <button type="button" className="tp-link-btn" aria-expanded={showDates} onClick={() => showDates ? closeDatePicker() : setShowDates(true)} disabled={disabled}>
       <Icon name="calendar" />{showDates ? 'Hide exact dates' : 'Choose exact dates'}
@@ -1184,7 +1229,7 @@ function GettingStarted({ connected, canConnect, googleBusy, onConnect, matchedC
   </section>
 }
 
-function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onConnect, workerOnline }) {
+function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onSummaryChange, onConnect, onConfigureTrafficSheet, workerOnline }) {
   const [data, setData] = useState(null)
   const [properties, setProperties] = useState({ analytics: [], searchConsole: [] })
   const [sourceErrors, setSourceErrors] = useState({ analytics: '', searchConsole: '' })
@@ -1201,6 +1246,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
   const [cancelling, setCancelling] = useState(false)
   const [pageError, setPageError] = useState('')
   const [websiteSearch, setWebsiteSearch] = useState('')
+  const [sortMode, setSortMode] = useState('order')
   const [bulkRunRangeDrafts, setBulkRunRangeDrafts] = useState({})
   const [bulkCustomRanges, setBulkCustomRanges] = useState({})
   const [reportRangeDrafts, setReportRangeDrafts] = useState({})
@@ -1313,14 +1359,23 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       return !needle || `${website.name} ${website.url}`.toLowerCase().includes(needle)
     })
     const metric = (value) => Number.isFinite(Number(value)) ? Number(value) : 0
+    const websiteOrder = new Map((data?.websites || []).map((website, index) => [website._id, index]))
     return matches.sort((left, right) => {
-      const leftAnalytics = left.traffic?.latest?.analytics
-      const rightAnalytics = right.traffic?.latest?.analytics
-      if (Boolean(leftAnalytics) !== Boolean(rightAnalytics)) return leftAnalytics ? -1 : 1
-      return metric(rightAnalytics?.sessions) - metric(leftAnalytics?.sessions)
-        || metric(rightAnalytics?.users) - metric(leftAnalytics?.users)
+      if (sortMode === 'order') return (websiteOrder.get(left._id) ?? 0) - (websiteOrder.get(right._id) ?? 0)
+      const leftValue = trafficSortValue(left, sortMode)
+      const rightValue = trafficSortValue(right, sortMode)
+      const leftHasData = leftValue != null && Number.isFinite(Number(leftValue))
+      const rightHasData = rightValue != null && Number.isFinite(Number(rightValue))
+      if (leftHasData !== rightHasData) return leftHasData ? -1 : 1
+      const valueOrder = metric(rightValue) - metric(leftValue)
+      if (valueOrder) return valueOrder
+      if (sortMode === 'high-reach') {
+        const visitorOrder = metric(right.traffic?.latest?.analytics?.users) - metric(left.traffic?.latest?.analytics?.users)
+        if (visitorOrder) return visitorOrder
+      }
+      return (websiteOrder.get(left._id) ?? 0) - (websiteOrder.get(right._id) ?? 0)
     })
-  }, [data?.websites, websiteSearch, statusFilter])
+  }, [data?.websites, sortMode, statusFilter, websiteSearch])
   const unmappedCount = useMemo(() => (data?.websites || []).filter((website) => website.active && (
     !website.traffic?.analyticsPropertyId && !website.traffic?.searchConsoleSiteUrl
   )).length, [data?.websites])
@@ -1339,6 +1394,45 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       ? sum + (Number(website.traffic.realtimeActiveUsers ?? website.traffic.analytics?.realtimeActiveUsers) || 0)
       : sum
   ), 0), [data?.websites])
+  const websiteFilterOptions = [
+    { key: 'all', label: 'All websites' },
+    { key: 'unmapped', label: 'Needs setup' },
+    { key: 'paused', label: 'Paused websites' }
+  ]
+  const websiteSortOptions = [
+    { key: 'order', label: 'Website order' },
+    { key: 'high-reach', label: 'High reach websites' },
+    { key: 'live-users', label: 'Live users' },
+    { key: 'ga-visits', label: 'GA4 visits' },
+    { key: 'ga-visitors', label: 'GA4 visitors' },
+    { key: 'gsc-clicks', label: 'GSC clicks' },
+    { key: 'gsc-impressions', label: 'GSC impressions' }
+  ]
+  const filterFromSummary = useCallback((filter) => {
+    setStatusFilter((current) => current === filter ? 'all' : filter)
+    window.requestAnimationFrame(() => {
+      websiteListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }, [])
+  const activeSiteCount = useMemo(() => (data?.websites || []).filter((website) => website.active).length, [data?.websites])
+  const readyCoverage = activeSiteCount ? Math.round((mappedCount / activeSiteCount) * 100) : 0
+  useEffect(() => {
+    if (!data) {
+      onSummaryChange?.(null)
+      return
+    }
+    onSummaryChange?.({
+      tracked: data.websites.length,
+      ready: mappedCount,
+      needsSetup: unmappedCount,
+      paused: pausedCount,
+      liveUsers: realtimeSummary.count ? liveUsersTotal : null,
+      readyCoverage,
+      active: activeSiteCount,
+      statusFilter,
+      filterFromSummary
+    })
+  }, [activeSiteCount, data, filterFromSummary, liveUsersTotal, mappedCount, onSummaryChange, pausedCount, readyCoverage, realtimeSummary.count, statusFilter, unmappedCount])
   const run = data?.run
   const progress = run?.total ? Math.min(100, Math.round((run.completed / run.total) * 100)) : 0
   const defaultAnalyticsRange = presetRange('analytics', 'today', data?.today)
@@ -1483,7 +1577,10 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       if (report.sheetSyncError) toast.error(`Report loaded, but the Google Sheet could not be updated: ${report.sheetSyncError}`)
       else if (report.sheetSynced) toast.success('Traffic report updated in Google Sheets.')
       else if (report.sheetSyncPending) toast.success('Traffic report saved. Google Sheets sync is queued.')
-      else toast.error('Report loaded, but no Traffic Check sheet is configured. Choose Traffic Check in Add / import sites and set up its sheet first.')
+      else {
+        toast.error('Report loaded, but no Traffic Check sheet is configured. Add / import sites is open; set up its Traffic Check sheet.')
+        onConfigureTrafficSheet()
+      }
     } catch (error) {
       toast.error(error.message)
     } finally {
@@ -1718,13 +1815,6 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
     setOpenCards((current) => ({ ...current, [websiteId]: !(current[websiteId] ?? defaultCardOpen) }))
   }
 
-  function filterFromSummary(filter) {
-    setStatusFilter((current) => current === filter ? 'all' : filter)
-    window.requestAnimationFrame(() => {
-      websiteListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    })
-  }
-
   function jumpToTrafficWebsite(websiteId) {
     const row = document.getElementById(`traffic-site-${websiteId}`)
     if (!row) return
@@ -1844,6 +1934,7 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
           onField={changeBulkRunRange}
           disabled={!data?.today || starting || run?.status === 'running'}
           dateModal
+          showMore
         />
         {!validBulkRunRanges && <small className="tp-run-range-error">Choose valid dates: GA4 can end today; Search Console can end no later than yesterday.</small>}
       </section>
@@ -1870,8 +1961,8 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
       <div className="tp-list-head">
         <div className="tp-list-title">
           <h2>Websites</h2>
-          <p className="sr-only" aria-live="polite">{websiteSearch.trim() || statusFilter !== 'all'
-            ? `Showing ${filteredWebsites.length} of ${websites.length} websites`
+          <p className="sr-only" aria-live="polite">{websiteSearch.trim() || statusFilter !== 'all' || sortMode !== 'order'
+            ? `Showing ${filteredWebsites.length} of ${websites.length} websites${sortMode !== 'order' ? `, sorted by ${websiteSortOptions.find((option) => option.key === sortMode)?.label}` : ''}`
             : `${websites.length} ${websites.length === 1 ? 'website' : 'websites'} in Traffic Check`}</p>
         </div>
         <div className="tp-list-search-actions">
@@ -1880,7 +1971,19 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
             <input ref={websiteSearchInputRef} type="search" value={websiteSearch} onChange={(event) => setWebsiteSearch(event.target.value)} placeholder="Search sites..." aria-label="Search Traffic Check websites" />
             {websiteSearch && <button type="button" aria-label="Clear website search" onClick={() => { setWebsiteSearch(''); websiteSearchInputRef.current?.focus() }}>×</button>}
           </div>
-          <button type="button" className={`tp-btn tp-selection-mode-toggle${selectionMode ? ' is-active' : ''}`} aria-pressed={selectionMode} title={selectionMode ? 'Finish selecting websites and clear the selection' : 'Select websites for bulk removal'} onClick={toggleSelectionMode}>
+          <label className="tp-list-select-wrap">
+            <span className="sr-only">Filter Traffic Check websites</span>
+            <select className="tp-list-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter Traffic Check websites" title="Filter websites">
+              {websiteFilterOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="tp-list-select-wrap tp-sort-select-wrap">
+            <span className="sr-only">Sort Traffic Check websites</span>
+            <select className="tp-list-select" value={sortMode} onChange={(event) => setSortMode(event.target.value)} aria-label="Sort Traffic Check websites" title="Sort by website order, GA4 or GSC metrics">
+              {websiteSortOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+            </select>
+          </label>
+          <button type="button" className={`tp-btn tp-select-websites-button${selectionMode ? ' is-active' : ''}`} aria-pressed={selectionMode} title={selectionMode ? 'Finish selecting websites' : 'Select websites'} onClick={toggleSelectionMode}>
             <Icon name="check" />{selectionMode ? 'Done' : 'Select'}
           </button>
         </div>
@@ -1931,8 +2034,10 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
               const websiteNumber = (websiteIndexById.get(website._id) ?? 0) + 1
               const activeUsers = traffic.realtimeActiveUsers ?? traffic.analytics?.realtimeActiveUsers
               const latestAnalytics = traffic.latest?.analytics
+              const latestSearchConsole = traffic.latest?.searchConsole
               const ranges = getReportRanges(website)
               const customReport = customReports[website._id] || traffic.customReport
+              const rowSearchConsole = latestSearchConsole || traffic.searchConsole || customReport?.searchConsole
               const isValidRange = (from, to, maxDate) => Boolean(from && to && from <= to && to <= maxDate)
               const validReportRanges = isValidRange(ranges.analyticsStartDate, ranges.analyticsEndDate, data?.today || '')
                 && isValidRange(ranges.searchConsoleStartDate, ranges.searchConsoleEndDate, searchConsoleMaxDate)
@@ -1977,11 +2082,30 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                   <div className="tp-card-badges">
                     {!website.active && <span className="tp-pill" title="Paused websites are skipped when you check all."><i />Paused</span>}
                     {website.active && !mapped && <span className="tp-pill is-warn"><i />Setup needed</span>}
-                    {latestAnalytics && <div className="tp-traffic-metrics" aria-label="Latest traffic report">
-                      <span><b>{compactFormat.format(latestAnalytics.sessions || 0)}</b> visits</span>
-                      <span><b>{compactFormat.format(latestAnalytics.users || 0)}</b> visitors</span>
+                    {(sortMode === 'order' || sortMode === 'high-reach') && latestAnalytics
+                      ? <div className="tp-traffic-metrics" aria-label="Latest GA4 visits and visitors">
+                        <span><b>{compactFormat.format(latestAnalytics.sessions || 0)}</b> visits</span>
+                        <span><b>{compactFormat.format(latestAnalytics.users || 0)}</b> visitors</span>
+                      </div>
+                      : (sortMode === 'order' || sortMode === 'high-reach') && rowSearchConsole && <div className="tp-traffic-metrics is-search-console" aria-label="Google Search clicks and impressions">
+                        <span className="tp-traffic-source">GSC</span>
+                        <span><b>{rowSearchConsole.clicks == null ? '—' : compactFormat.format(rowSearchConsole.clicks)}</b> clicks</span>
+                        <span><b>{rowSearchConsole.impressions == null ? '—' : compactFormat.format(rowSearchConsole.impressions)}</b> impressions</span>
+                      </div>}
+                    {sortMode === 'ga-visits' && <div className="tp-traffic-metrics" aria-label="Latest GA4 visits">
+                      <span><b>{latestAnalytics?.sessions == null ? '—' : compactFormat.format(latestAnalytics.sessions)}</b> visits</span>
                     </div>}
-                    {activeUsers != null && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} active · 30m</span>}
+                    {sortMode === 'ga-visitors' && <div className="tp-traffic-metrics" aria-label="Latest GA4 visitors">
+                      <span><b>{latestAnalytics?.users == null ? '—' : compactFormat.format(latestAnalytics.users)}</b> visitors</span>
+                    </div>}
+                    {sortMode === 'gsc-clicks' && <div className="tp-traffic-metrics" aria-label="Latest Google Search clicks">
+                      <span><b>{rowSearchConsole?.clicks == null ? '—' : compactFormat.format(rowSearchConsole.clicks)}</b> clicks</span>
+                    </div>}
+                    {sortMode === 'gsc-impressions' && <div className="tp-traffic-metrics" aria-label="Latest Google Search impressions">
+                      <span><b>{rowSearchConsole?.impressions == null ? '—' : compactFormat.format(rowSearchConsole.impressions)}</b> impressions</span>
+                    </div>}
+                    {sortMode === 'live-users' && activeUsers != null && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} active · 30m</span>}
+                    {activeUsers != null && sortMode !== 'live-users' && <span className="tp-live-badge" title={traffic.realtimeUpdatedAt ? `Refreshed ${new Date(traffic.realtimeUpdatedAt).toLocaleTimeString()}` : 'At last Traffic Check'}><i aria-hidden="true" />{numberFormat.format(activeUsers)} active · 30m</span>}
                     {traffic.status !== 'completed' && <StatusPill status={traffic.status} />}
                     <button className={`tp-details-button${open ? ' is-open' : ''}`} type="button" title={`${open ? 'Hide' : 'Show'} details for ${website.name}`} aria-label={`${open ? 'Hide' : 'Show'} details for ${website.name}`} aria-expanded={open} aria-controls={bodyId} onClick={() => toggleCard(website._id)}>
                       <span>{open ? 'Hide details' : 'Show details'}</span>
@@ -2049,7 +2173,6 @@ function TrafficCheckPage({ request, refreshKey, googleStatus, googleBusy, onCon
                   </aside>
 
                   <div className="tp-results">
-                    {(report.sheetSynced || report.sheetSyncPending) && report.trafficSpreadsheetUrl && <a className="tp-btn tp-btn-ghost tp-btn-block" href={report.trafficSpreadsheetUrl} target="_blank" rel="noreferrer">Open this report in Google Sheets ↗</a>}
                     {!hasResults && !errors.length && <div className="tp-results-empty">
                       <Icon name="pulse" />
                       <strong>{mapped ? 'No report yet' : 'Match this website first'}</strong>

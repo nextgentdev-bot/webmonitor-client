@@ -159,6 +159,20 @@ function GoogleConnectButton({ status, busy, onClick }) {
   </button>
 }
 
+function GoogleAccountConnectButton({ status, busy, onClick }) {
+  if (!status || status.connected) return null
+  return <button
+    type="button"
+    className="google-account-connect"
+    title={status.configured ? 'Connect a Google account for Analytics, Search Console, and Sheets.' : 'Google sign-in is not configured on the server.'}
+    onClick={onClick}
+    disabled={busy || !status.configured}
+    aria-busy={busy}
+  >
+    {busy ? 'Connecting…' : 'Connect account'}
+  </button>
+}
+
 const NAV_ICONS = {
   siteCheck: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg>,
   domainHosting: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3Z" /></svg>,
@@ -167,9 +181,9 @@ const NAV_ICONS = {
 
 function SectionNavigation({ onNavigate }) {
   return <nav className="top-nav" aria-label="Sections">
-    <NavLink to={APP_ROUTES.siteCheck} title="Check website availability, SSL, loading time and links" onClick={onNavigate}>{NAV_ICONS.siteCheck}<span>Site Check</span></NavLink>
-    <NavLink to={APP_ROUTES.domainHosting} title="View domain expiry and hosting information" onClick={onNavigate}>{NAV_ICONS.domainHosting}<span>Domain &amp; Hosting</span></NavLink>
-    <NavLink to={APP_ROUTES.traffic} title="View Google Analytics and Search Console reports" onClick={onNavigate}>{NAV_ICONS.traffic}<span>Traffic Check</span></NavLink>
+    <NavLink to={APP_ROUTES.siteCheck} title="Check site health" onClick={onNavigate}>{NAV_ICONS.siteCheck}<span>Site Check</span></NavLink>
+    <NavLink to={APP_ROUTES.domainHosting} title="View domains and hosting" onClick={onNavigate}>{NAV_ICONS.domainHosting}<span>Domain &amp; Hosting</span></NavLink>
+    <NavLink to={APP_ROUTES.traffic} title="View traffic reports" onClick={onNavigate}>{NAV_ICONS.traffic}<span>Traffic Check</span></NavLink>
   </nav>
 }
 
@@ -1132,6 +1146,7 @@ function App() {
   const [sheetUrl, setSheetUrl] = useState('')
   const [sheetImportStatus, setSheetImportStatus] = useState('')
   const [googleSheetStatus, setGoogleSheetStatus] = useState(null)
+  const [trafficNavSummary, setTrafficNavSummary] = useState(null)
   const [googleSheetBusy, setGoogleSheetBusy] = useState(false)
   const [googleSheetSyncing, setGoogleSheetSyncing] = useState(false)
   const [domainSheetSyncing, setDomainSheetSyncing] = useState(false)
@@ -2312,14 +2327,26 @@ function App() {
     && matchesProgressFilter(website, progressFilter, progressFilterCount))
   const websiteIndexById = new Map(dashboard.websites.map((website, index) => [website._id, index]))
   const navStats = [
-    { key: 'tracked', label: 'Tracked', value: dashboard.stats.total, minor: true, title: 'Show all tracked websites', onClick: openWebsitesView },
-    { key: 'active', label: 'Active', value: dashboard.stats.active, minor: true, title: 'Show active websites', onClick: openWebsitesView },
-    { key: 'paused', label: 'Paused', value: pausedCount, minor: true, title: 'Show paused websites', onClick: () => openProgressFilter('paused') },
-    { key: 'healthy', label: 'Healthy', value: nbCounts.healthy, tone: 'ok', title: 'Show healthy websites in Check results', pressed: summaryFilter === 'healthy', onClick: () => openResultsFilter('healthy') },
-    { key: 'issues', label: 'Attention', value: nbCounts.issues, tone: 'bad', title: 'Show websites that need attention', pressed: summaryFilter === 'issues', onClick: () => openResultsFilter('issues') },
-    { key: 'not-checked', label: 'Not checked', value: nbCounts.unchecked, minor: true, optional: true, title: 'Show websites not checked yet', pressed: summaryFilter === 'not-checked', onClick: () => openResultsFilter('not-checked') },
-    { key: 'cancelled', label: 'Cancelled', value: nbCounts.cancelled, minor: true, optional: true, title: 'Show websites whose check was cancelled', pressed: summaryFilter === 'cancelled', onClick: () => openResultsFilter('cancelled') }
+    { key: 'tracked', label: 'Tracked', value: dashboard.stats.total, minor: true, title: 'Show all sites', onClick: openWebsitesView },
+    { key: 'active', label: 'Active', value: dashboard.stats.active, minor: true, title: 'Show active sites', onClick: openWebsitesView },
+    { key: 'paused', label: 'Paused', value: pausedCount, minor: true, title: 'Show paused sites', onClick: () => openProgressFilter('paused') },
+    { key: 'healthy', label: 'Healthy', value: nbCounts.healthy, tone: 'ok', title: 'Show healthy sites', pressed: summaryFilter === 'healthy', onClick: () => openResultsFilter('healthy') },
+    { key: 'issues', label: 'Attention', value: nbCounts.issues, tone: 'bad', title: 'Show sites needing attention', pressed: summaryFilter === 'issues', onClick: () => openResultsFilter('issues') },
+    { key: 'not-checked', label: 'Not checked', value: nbCounts.unchecked, minor: true, optional: true, title: 'Show unchecked sites', pressed: summaryFilter === 'not-checked', onClick: () => openResultsFilter('not-checked') },
+    { key: 'cancelled', label: 'Cancelled', value: nbCounts.cancelled, minor: true, optional: true, title: 'Show cancelled checks', pressed: summaryFilter === 'cancelled', onClick: () => openResultsFilter('cancelled') }
   ].filter((stat) => !stat.optional || stat.value > 0 || stat.pressed)
+  const trafficNavStats = [
+    { key: 'tracked', label: 'Tracked', value: trafficNavSummary?.tracked ?? '—', minor: true, title: 'Show all Traffic Check sites', pressed: trafficNavSummary?.statusFilter === 'all', onClick: () => trafficNavSummary?.filterFromSummary?.('all') },
+    { key: 'ready', label: 'Ready', value: trafficNavSummary?.ready ?? '—', tone: 'ok', title: 'Show Google-matched sites', pressed: trafficNavSummary?.statusFilter === 'mapped', onClick: () => trafficNavSummary?.filterFromSummary?.('mapped') },
+    { key: 'setup', label: 'Needs setup', value: trafficNavSummary?.needsSetup ?? '—', tone: 'warn', title: 'Show sites needing setup', pressed: trafficNavSummary?.statusFilter === 'unmapped', onClick: () => trafficNavSummary?.filterFromSummary?.('unmapped') },
+    { key: 'paused', label: 'Paused', value: trafficNavSummary?.paused ?? '—', minor: true, title: 'Show paused Traffic Check sites', pressed: trafficNavSummary?.statusFilter === 'paused', onClick: () => trafficNavSummary?.filterFromSummary?.('paused') },
+    { key: 'live-users', label: 'Live users', value: trafficNavSummary?.liveUsers ?? '—', title: 'Show sites with live users', pressed: trafficNavSummary?.statusFilter === 'realtime', onClick: () => trafficNavSummary?.filterFromSummary?.('realtime') }
+  ]
+  const visibleNavStats = activeTab === 'traffic-check' ? trafficNavStats : navStats
+  const trafficReadinessPercent = trafficNavSummary?.readyCoverage || 0
+  const trafficReadinessTitle = trafficNavSummary
+    ? `Google match coverage: ${trafficNavSummary.ready}/${trafficNavSummary.active} active`
+    : 'Loading Google match coverage'
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark')
   const signOut = () => { localStorage.removeItem('monitor_token'); setToken(null) }
 
@@ -2344,7 +2371,7 @@ function App() {
   return <main className={`app-shell page-${activeTab}${showSelectionBar ? ' has-selection' : ''}`}>
     <div className="topbar-wrap" ref={topbarWrapRef}>
     <header className="topbar">
-      <Link className="brand brand-home-link" to="/" aria-label="Web Monitor home" title="Go to the Site Check home page">
+      <Link className="brand brand-home-link" to="/" aria-label="Web Monitor home" title="Go to Site Check">
         <span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg></span>
         <div><h1>Web Monitor</h1><p>{activeTab === 'domain-hosting' ? 'Domain registration and hosting details' : activeTab === 'traffic-check' ? 'GA4 and Search Console reports' : 'Daily health checks for your websites'}</p></div>
       </Link>
@@ -2353,6 +2380,7 @@ function App() {
       </button>
       <SectionNavigation />
       <div className="top-actions">
+        <GoogleAccountConnectButton status={googleSheetStatus} busy={googleSheetBusy} onClick={connectGoogleAccount} />
         <span className={`live-dot ${dashboard.stats.worker?.status === 'online' ? '' : 'worker-offline'}`}><span className="live-pulse" aria-hidden="true" /><span><span className="live-label">Worker </span>{dashboard.stats.worker?.status || 'offline'}</span></span>
         <button className="theme-toggle" type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4 15.3A9 9 0 0 1 8.7 3.6 9 9 0 1 0 20.4 15.3Z" /></svg>}
@@ -2362,21 +2390,26 @@ function App() {
     </header>
     </div>
     <header className="topbar-float" ref={floatBarRef} aria-hidden="true">
-      <Link className="brand brand-home-link" to="/" aria-label="Web Monitor home" title="Go to the Site Check home page">
+      <Link className="brand brand-home-link" to="/" aria-label="Web Monitor home" title="Go to Site Check">
         <span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg></span>
         <span className="float-title">Web Monitor</span>
       </Link>
       <div className="nb-summary" role="group" aria-label="Monitoring summary">
-        {navStats.map((stat) => <button type="button" key={stat.key} className={`nb-stat${stat.tone ? ` ${stat.tone}` : ''}${stat.minor ? ' nb-minor' : ''}`} aria-pressed={stat.pressed === undefined ? undefined : stat.pressed} title={stat.title} onClick={stat.onClick}>
+        {visibleNavStats.map((stat) => <button type="button" key={stat.key} className={`nb-stat${stat.tone ? ` ${stat.tone}` : ''}${stat.minor ? ' nb-minor' : ''}`} aria-pressed={stat.pressed === undefined ? undefined : stat.pressed} title={stat.title} onClick={stat.onClick} disabled={activeTab === 'traffic-check' && !trafficNavSummary}>
           {stat.tone && <i aria-hidden="true" />}<strong>{stat.value}</strong><span>{stat.label}</span>
         </button>)}
-        <button type="button" className="nb-progress" title={`${nbProgressDetail} (click to view progress)`} aria-label={`Check progress ${nbProgress.percent || 0}%. ${nbProgressDetail}`} onClick={jumpToProgress}>
-          <b>{nbProgress.percent || 0}%</b><span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
-        </button>
+        {activeTab === 'traffic-check'
+          ? <button type="button" className="nb-progress" title={trafficReadinessTitle} aria-label={`Google property readiness ${trafficNavSummary ? `${trafficReadinessPercent}%` : 'loading'}`} aria-pressed={trafficNavSummary?.statusFilter === 'mapped'} onClick={() => trafficNavSummary?.filterFromSummary?.('mapped')} disabled={!trafficNavSummary}>
+            <b>{trafficNavSummary ? `${trafficReadinessPercent}%` : '—'}</b><span className="nb-bar"><i style={{ width: `${trafficReadinessPercent}%` }} /></span>
+          </button>
+          : <button type="button" className="nb-progress" title={`${nbProgress.percent || 0}% Site Check progress`} aria-label={`Check progress ${nbProgress.percent || 0}%. ${nbProgressDetail}`} onClick={jumpToProgress}>
+            <b>{nbProgress.percent || 0}%</b><span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
+          </button>}
       </div>
       <SectionNavigation />
+      <GoogleAccountConnectButton status={googleSheetStatus} busy={googleSheetBusy} onClick={connectGoogleAccount} />
       <div className="nb-chips" aria-label="Quick status">
-        {navStats.filter((stat) => stat.tone).map((stat) => <button type="button" key={stat.key} className={`nb-chip ${stat.tone}`} aria-label={`${stat.value} ${stat.label}`} title={stat.title} onClick={stat.onClick}><i aria-hidden="true" />{stat.value}</button>)}
+        {visibleNavStats.filter((stat) => stat.tone).map((stat) => <button type="button" key={stat.key} className={`nb-chip ${stat.tone}`} aria-label={`${stat.value} ${stat.label}`} aria-pressed={stat.pressed === undefined ? undefined : stat.pressed} title={stat.title} onClick={stat.onClick} disabled={activeTab === 'traffic-check' && !trafficNavSummary}><i aria-hidden="true" />{stat.value}</button>)}
       </div>
       <button type="button" className="nb-burger" aria-label={navMenuOpen ? 'Close menu' : 'Open menu'} title={navMenuOpen ? 'Close the navigation menu' : 'Open the navigation menu'} aria-expanded={navMenuOpen} aria-controls="nav-menu" onClick={() => setNavMenuOpen((open) => !open)}>
         <svg viewBox="0 0 24 24" aria-hidden="true">{navMenuOpen ? <path d="M6 6l12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}</svg>
@@ -2386,26 +2419,37 @@ function App() {
       <div className="nb-backdrop" onClick={() => setNavMenuOpen(false)} />
       <div className="nb-menu" id="nav-menu" role="dialog" aria-label="Navigation menu">
         <SectionNavigation onNavigate={() => setNavMenuOpen(false)} />
-        <div className="nb-menu-head"><span>Check progress</span></div>
+        <GoogleAccountConnectButton status={googleSheetStatus} busy={googleSheetBusy} onClick={() => { setNavMenuOpen(false); connectGoogleAccount() }} />
+        <div className="nb-menu-head"><span>{activeTab === 'traffic-check' ? 'Google setup' : 'Check progress'}</span></div>
         <div className="nb-menu-progress">
-          <button type="button" className="nb-menu-progress-link" title="Jump to the website check progress" onClick={jumpToProgress}>
-            <span className="nb-menu-progress-top"><span>{nbProgressTitle}</span><b>{nbProgress.percent || 0}%</b></span>
-            <span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
-            <small>{nbProgress.completed || 0} of {nbProgress.total || 0} {nbProgress.scope === 'selected' ? 'selected ' : ''}websites checked</small>
-          </button>
-          <div className="nb-menu-chips">{progressChips.map((chip) => <button type="button" key={chip.key} className={`progress-chip${progressFilter === chip.key ? ' active' : ''}`} aria-pressed={progressFilter === chip.key} title={chip.title} disabled={chip.count === 0 && progressFilter !== chip.key} onClick={() => openProgressFilter(chip.key)}>{chip.count} {chip.label}</button>)}</div>
+          {activeTab === 'traffic-check'
+            ? <button type="button" className="nb-menu-progress-link" aria-label={`Google property readiness ${trafficNavSummary ? `${trafficReadinessPercent}%` : 'loading'}`} aria-pressed={trafficNavSummary?.statusFilter === 'mapped'} title={trafficReadinessTitle} onClick={() => trafficNavSummary?.filterFromSummary?.('mapped')} disabled={!trafficNavSummary}>
+              <span className="nb-menu-progress-top"><span>Google property coverage</span><b>{trafficNavSummary ? `${trafficReadinessPercent}%` : '—'}</b></span>
+              <span className="nb-bar"><i style={{ width: `${trafficReadinessPercent}%` }} /></span>
+              <small>{trafficNavSummary ? `${trafficNavSummary.ready} of ${trafficNavSummary.active} active websites ready` : 'Loading Traffic Check summary'}</small>
+            </button>
+            : <>
+              <button type="button" className="nb-menu-progress-link" title="View Site Check progress" onClick={jumpToProgress}>
+                <span className="nb-menu-progress-top"><span>{nbProgressTitle}</span><b>{nbProgress.percent || 0}%</b></span>
+                <span className="nb-bar"><i style={{ width: `${nbProgress.percent || 0}%` }} /></span>
+                <small>{nbProgress.completed || 0} of {nbProgress.total || 0} {nbProgress.scope === 'selected' ? 'selected ' : ''}websites checked</small>
+              </button>
+              <div className="nb-menu-chips">{progressChips.map((chip) => <button type="button" key={chip.key} className={`progress-chip${progressFilter === chip.key ? ' active' : ''}`} aria-pressed={progressFilter === chip.key} title={chip.title} disabled={chip.count === 0 && progressFilter !== chip.key} onClick={() => openProgressFilter(chip.key)}>{chip.count} {chip.label}</button>)}</div>
+            </>}
         </div>
         <div className="nb-menu-head">
           <span>Overview</span>
-          <span className={`live-dot ${nbWorkerOnline ? '' : 'worker-offline'}`}><span className="live-pulse" aria-hidden="true" /><span>Worker {dashboard.stats.worker?.status || 'offline'}</span></span>
+          <span className={`live-dot ${activeTab === 'traffic-check' ? googleSheetStatus?.connected ? '' : 'worker-offline' : nbWorkerOnline ? '' : 'worker-offline'}`}><span className="live-pulse" aria-hidden="true" /><span>{activeTab === 'traffic-check' ? `Google ${googleSheetStatus?.connected ? 'connected' : 'not connected'}` : `Worker ${dashboard.stats.worker?.status || 'offline'}`}</span></span>
         </div>
         <div className="nb-menu-grid">
-          {navStats.map((stat) => <button type="button" key={stat.key} className={`nb-tile${stat.tone ? ` ${stat.tone}` : ''}`} aria-pressed={stat.pressed === undefined ? undefined : stat.pressed} title={stat.title} onClick={stat.onClick}>
+          {visibleNavStats.map((stat) => <button type="button" key={stat.key} className={`nb-tile${stat.tone ? ` ${stat.tone}` : ''}`} aria-pressed={stat.pressed === undefined ? undefined : stat.pressed} title={stat.title} onClick={stat.onClick} disabled={activeTab === 'traffic-check' && !trafficNavSummary}>
             <span>{stat.tone && <i aria-hidden="true" />}{stat.label}</span><strong>{stat.value}</strong>
           </button>)}
         </div>
-        <button type="button" className="primary nb-menu-run" title="Start or prioritize Site Checks for the selected websites" onClick={() => { setNavMenuOpen(false); runAll() }} disabled={nbRunDisabled} aria-busy={nbRunning}>{nbRunning && <span className="button-spinner" aria-hidden="true" />}{nbRunLabel}</button>
-        {nbRunning && <button type="button" className="cancel-button" title="Stop the current Site Check run" onClick={cancelCurrentRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel run'}</button>}
+        {activeTab !== 'traffic-check' && <>
+          <button type="button" className="primary nb-menu-run" title="Run Site Checks" onClick={() => { setNavMenuOpen(false); runAll() }} disabled={nbRunDisabled} aria-busy={nbRunning}>{nbRunning && <span className="button-spinner" aria-hidden="true" />}{nbRunLabel}</button>
+          {nbRunning && <button type="button" className="cancel-button" title="Cancel Site Check run" onClick={cancelCurrentRun} disabled={cancelingRun} aria-busy={cancelingRun}>{cancelingRun && <span className="button-spinner" aria-hidden="true" />}{cancelingRun ? 'Cancelling...' : 'Cancel run'}</button>}
+        </>}
         <div className="nb-menu-footer">
           <button type="button" className="nb-menu-btn" title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={toggleTheme}><ThemeIcon theme={theme} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
           <button type="button" className="nb-menu-btn" title="Sign out of Web Monitor" onClick={signOut}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9" /></svg>Sign out</button>
@@ -2417,7 +2461,12 @@ function App() {
       refreshKey={trafficListRefreshKey}
       googleStatus={googleSheetStatus}
       googleBusy={googleSheetBusy}
+      onSummaryChange={setTrafficNavSummary}
       onConnect={connectGoogleAccount}
+      onConfigureTrafficSheet={() => {
+        selectWebsiteDestination('traffic')
+        setToolsOpen(true)
+      }}
       workerOnline={dashboard.stats.worker?.status === 'online'}
     /> : <>
     {activeTab === 'site-check' && <section className="sc-overview" ref={siteIntroRef} aria-label="Site Check overview">

@@ -7,7 +7,7 @@
    ========================================================================== */
 
 .page-site-check {
-  --sc-font: Verdana, Geneva, sans-serif;
+  --sc-font: var(--font-ui);
   --sc-grad: linear-gradient(135deg, #2f5bea 0%, #6d4df2 100%);
   --sc-tile: color-mix(in srgb, var(--ink) 3%, var(--surface));
   --sc-tile-hover: color-mix(in srgb, var(--ink) 6%, var(--surface));
@@ -299,10 +299,10 @@ html[data-theme='dark'] body:has(.page-site-check) {
 /* ==========================================================================
    PREMIUM LAYER (v3)  -  overview card, progress strip and results bar
    Same height as before: only colour, type, glow and motion are added.
-   Needs the Plus Jakarta Sans <link> in client/index.html (falls back to Inter).
+   Uses the shared system font stack for app-wide consistency.
    ========================================================================== */
 .page-site-check {
-  --sc-display: 'Plus Jakarta Sans', 'Inter', 'SF Pro Display', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --sc-display: var(--font-ui);
   --sc-grad: linear-gradient(120deg, #2f5bea 0%, #6d4df2 55%, #9b5cf6 100%);
   --sc-grad-flow: linear-gradient(90deg, #2f5bea, #8b5cf6, #22d3ee, #2f5bea);
   --sc-grad-ok: linear-gradient(120deg, #059669 0%, #0891b2 100%);

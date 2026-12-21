@@ -75,7 +75,7 @@
 .page-domain-hosting .dh-overview-title h2 {
   margin: 0;
   color: var(--dh-ink);
-  font: 600 23px/1.15 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font: 600 23px/1.15 var(--dh-display);
   letter-spacing: -.035em;
 }
 .page-domain-hosting .dh-overview-title p {
@@ -112,7 +112,7 @@
 }
 .page-domain-hosting .dh-kpis strong {
   color: var(--dh-ink);
-  font: 600 25px/1 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font: 600 25px/1 var(--dh-display);
   font-variant-numeric: tabular-nums;
   letter-spacing: -.04em;
 }
@@ -271,7 +271,7 @@ html[data-theme='dark'] .page-domain-hosting .dh-overview {
 .page-domain-hosting .dh-overview-icon { border-radius: 14px; }
 .page-domain-hosting .dh-kpis > div { border-radius: 12px; }
 .page-domain-hosting .dh-run-button { border-radius: 10px; }
-.page-domain-hosting .dh-run-button { font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif; }
+.page-domain-hosting .dh-run-button { font-family: var(--dh-display); }
 .page-domain-hosting .dh-progress-track,
 .page-domain-hosting .dh-progress-track span { border-radius: 99px; }
 .page-domain-hosting .domain-sites-list {
@@ -296,7 +296,7 @@ html[data-theme='dark'] .page-domain-hosting .dh-overview {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-family: var(--dh-display);
 }
 .page-domain-hosting .domain-site-summary:hover,
 .page-domain-hosting .domain-site-summary[aria-expanded='true'] { background: color-mix(in srgb, var(--ink) 3%, var(--surface)); }
@@ -335,8 +335,8 @@ html[data-theme='dark'] body:has(.page-domain-hosting) {
   background-attachment: fixed;
 }
 .page-domain-hosting {
-  --dh-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --dh-text: Verdana, Geneva, sans-serif;
+  --dh-display: var(--font-ui);
+  --dh-text: var(--font-ui);
 }
 .page-domain-hosting :is(.dh-overview, .section-heading, .website-actions, .domain-sites-list) {
   font-family: var(--dh-text);

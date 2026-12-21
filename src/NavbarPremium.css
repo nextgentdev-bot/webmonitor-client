@@ -7,8 +7,8 @@
    ========================================================================== */
 
 .app-shell {
-  --nv-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --nv-text: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nv-display: var(--font-ui);
+  --nv-text: var(--font-ui);
   --nv-glass: color-mix(in srgb, var(--surface) 78%, transparent);
   --nv-border: transparent;
   --nv-track: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -119,6 +119,15 @@ html[data-theme='dark'] .app-shell .top-nav a.active svg { color: #8fb0ff; }
 
 /* ---- right cluster: worker status, theme, sign out ---------------------- */
 .app-shell .top-actions { gap: 8px; }
+.app-shell .google-account-connect {
+  min-height: 38px; padding: 0 14px; border: 1px solid transparent; border-radius: 10px;
+  background: var(--nv-grad); color: #fff; font-family: var(--nv-display); font-size: 13px; font-weight: 600;
+  white-space: nowrap; transition: filter .18s ease, opacity .18s ease;
+}
+.app-shell .google-account-connect:hover:not(:disabled) { filter: brightness(1.08); }
+.app-shell .google-account-connect:disabled { opacity: .55; cursor: not-allowed; }
+.app-shell .google-account-connect:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-shell .nb-menu .google-account-connect { width: 100%; min-height: 44px; }
 .app-shell .live-dot {
   --live: var(--ok);
   gap: 8px; margin-right: 4px; padding: 6px 13px 6px 11px;
