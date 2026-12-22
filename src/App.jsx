@@ -524,12 +524,13 @@ function reuseWebsites(previous, next) {
   return changed ? merged : previous
 }
 
-const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected, highlighted, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks, onOpenDomainHosting }) {
+const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected, highlighted, expanded: isExpanded, menuOpen, deleting, busy, onToggleSelect, onToggleExpand, onOpenActions, onCloseActions, onOpenPaused, onManageChecks, onOpenDomainHosting, onOpenRepair }) {
   const check = website.active ? website.lastCheck : null
   const currentCheck = website.active ? website.currentCheck : null
   const issues = website.active ? check?.issues || [] : []
   const homepageIssue = issues.some((issue) => issue.startsWith('Main website'))
   const homepageCritical = check?.homepage?.suspended || !check?.homepage?.statusCode || check.homepage.statusCode >= 500 || check.homepage.sslValid === false
+  const repairEligible = website.active && check?.status === 'critical' && issues.length > 0
   const homepageStatus = homepageIssue ? (homepageCritical ? 'error' : 'warning') : 'working'
   const rowStatus = !website.active ? 'paused' : currentCheck?.status || check?.status || 'not-checked'
   const rowStatusLabel = rowStatus === 'processing' ? 'Checking' : rowStatus === 'pending' ? 'Queued' : rowStatus === 'cancelled' ? 'Cancelled' : rowStatus === 'not-checked' ? 'Not checked' : rowStatus === 'paused' ? 'Paused' : rowStatus.charAt(0).toUpperCase() + rowStatus.slice(1)
@@ -543,6 +544,7 @@ const SiteRow = memo(function SiteRow({ website, index, selectionMode, selected,
       <span className={`status ${website.active ? 'active' : 'paused'}`}></span>
       <div className="site-info"><strong>{website.name}</strong><a href={website.url} target="_blank" rel="noreferrer" title={`Open ${website.url} in a new tab`}>{website.url}</a>
         {website.active && pausedChecksOf(website).length > 0 && <span className="paused-check-tags">{pausedChecksOf(website).map(({ key, label, reason }) => <button type="button" key={key} className="paused-check-tag" title={`${label} paused: ${reason || 'No reason recorded'}`} onClick={() => onManageChecks(website)}>{label.replace(' check', '')} paused</button>)}</span>}
+        {repairEligible && <button type="button" className="repair-site-link" onClick={() => onOpenRepair(website)} title={`Review repair options for ${website.name}`}>Review repair</button>}
       </div>
       {busy ? <span className="badge busy" role="status"><span className="button-spinner" aria-hidden="true" />{busy}...</span> : rowStatus === 'paused' ? <button type="button" className="badge paused paused-badge-button" title={website.pauseReason || 'Monitoring paused'} onClick={() => onOpenPaused(website)}>{rowStatusLabel}</button> : <span className={`badge ${rowStatusClass}`}>{rowStatusLabel}</span>}
       <CheckStrip check={check} homepageStatus={homepageStatus} />
@@ -746,6 +748,159 @@ function PauseWebsiteDialog({ website, onCancel, onSubmit }) {
       </div>
     </form>
   </div>
+}
+
+function RepairWorkspacePage({ website, loading, onBack, onRunCheck, request }) {
+  const [connector, setConnector] = useState({ state: 'loading', configured: false, accounts: [], servers: [] })
+  const [cpanelServerId, setCpanelServerId] = useState('')
+  const [cpanelUsername, setCpanelUsername] = useState('')
+  const [apiToken, setApiToken] = useState('')
+  const [connectorBusy, setConnectorBusy] = useState(false)
+  const [connectorError, setConnectorError] = useState('')
+  useEffect(() => {
+    let active = true
+    request('/repair/connectors/status')
+      .then(async (status) => {
+          if (!status.configured) return { state: 'not-configured', configured: false, message: status.message, accounts: [], servers: [] }
+          const result = await request('/repair/connectors')
+          return { state: 'ready', configured: true, accounts: result.connectors, servers: status.servers }
+      })
+      .then((result) => {
+        if (active) {
+          setConnector(result)
+          setCpanelServerId((current) => current || result.servers[0]?.id || '')
+        }
+      })
+      .catch((error) => { if (active) setConnector({ state: 'error', configured: false, message: error.message, accounts: [], servers: [] }) })
+    return () => { active = false }
+  }, [request])
+
+  async function addCpanelConnector(event) {
+    event.preventDefault()
+    setConnectorBusy(true)
+    setConnectorError('')
+    try {
+        const result = await request('/repair/connectors', {
+          method: 'POST',
+          body: JSON.stringify({ serverId: cpanelServerId, username: cpanelUsername, apiToken })
+        })
+        setConnector((current) => ({
+          ...current,
+          accounts: [...current.accounts.filter((account) => account.serverId !== result.connector.serverId || account.username !== result.connector.username), result.connector]
+            .sort((first, second) => first.serverId.localeCompare(second.serverId) || first.username.localeCompare(second.username))
+        }))
+        setCpanelUsername('')
+        setApiToken('')
+        notifySuccess(`cPanel account ${result.connector.username} connected.`)
+    } catch (error) {
+        setConnectorError(error.message)
+    } finally {
+        setConnectorBusy(false)
+    }
+  }
+
+  async function removeCpanelConnector(serverId, username) {
+    if (!window.confirm(`Remove the saved cPanel token for ${username}? You must also revoke the token in that cPanel account if it should no longer work.`)) return
+    setConnectorBusy(true)
+    setConnectorError('')
+    try {
+        await request(`/repair/connectors/${encodeURIComponent(serverId)}/${encodeURIComponent(username)}`, { method: 'DELETE' })
+        setConnector((current) => ({ ...current, accounts: current.accounts.filter((account) => account.serverId !== serverId || account.username !== username) }))
+        notifySuccess(`cPanel account ${username} disconnected.`)
+    } catch (error) {
+        setConnectorError(error.message)
+    } finally {
+        setConnectorBusy(false)
+    }
+  }
+
+  if (loading) return <section className="repair-workspace-page"><p className="muted">Loading website details…</p></section>
+  if (!website) return <section className="repair-workspace-page"><button className="repair-back-button" type="button" onClick={onBack}>Back to Site Check</button><h2>Website not found</h2><p className="muted">This website may have been removed. Return to Site Check and open a current issue.</p></section>
+  const check = website.active ? website.lastCheck : null
+  const issues = check?.issues || []
+  const hostname = new URL(website.url).hostname.toLowerCase().replace(/^www\./, '')
+  const matchedAccounts = connector.accounts.filter((account) => account.domains.some((domain) => domain.replace(/^www\./, '') === hostname))
+  const matchedAccount = matchedAccounts.length === 1 ? matchedAccounts[0] : null
+  const connectorLabel = connector.state === 'loading'
+    ? 'Checking cPanel connectors…'
+    : connector.state === 'ready'
+        ? matchedAccount ? `cPanel account connected · ${matchedAccount.username} · ${matchedAccount.serverLabel}` : matchedAccounts.length > 1 ? 'Multiple matching cPanel accounts' : `${connector.accounts.length} cPanel accounts connected`
+        : connector.state === 'error'
+          ? 'cPanel connector setup error'
+          : 'Server setup required'
+
+  return <section className="repair-workspace-page" aria-labelledby="repair-workspace-title">
+    <button className="repair-back-button" type="button" onClick={onBack}>Back to Site Check</button>
+    <div className="repair-workspace-card">
+      <div className="repair-access-heading">
+        <div className="repair-access-icon" aria-hidden="true">!</div>
+        <span className={`repair-access-status ${matchedAccount ? 'is-connected' : ''}`}>{connectorLabel}</span>
+      </div>
+      <h2 id="repair-workspace-title">Repair workspace</h2>
+      <p className="repair-workspace-name">{website.name}</p>
+      <p className="repair-access-url">{website.url}</p>
+      <ol className="repair-steps" aria-label="Repair process">
+        <li aria-current={matchedAccount ? undefined : 'step'}><span>1</span><strong>Connect</strong><small>{matchedAccount ? 'Complete' : 'Waiting'}</small></li>
+        <li><span>2</span><strong>Diagnose</strong></li>
+        <li><span>3</span><strong>Approve fix</strong></li>
+        <li><span>4</span><strong>Verify</strong></li>
+      </ol>
+      <div className="repair-access-waiting" role="status">
+        <strong>{matchedAccount ? 'Account connected; diagnosis is not enabled yet' : matchedAccounts.length > 1 ? 'Multiple accounts match this domain' : 'Diagnosis is waiting for the cPanel connection'}</strong>
+        <p>Site Check found the issues below from outside the server. No cPanel logs have been read and this website has not been changed.</p>
+      </div>
+      <section className="repair-account-status" aria-labelledby="repair-account-title">
+        <h3 id="repair-account-title">cPanel account mapping</h3>
+        {matchedAccount
+          ? <p>This site matches cPanel account <code>{matchedAccount.username}</code> on {matchedAccount.serverLabel} ({matchedAccount.mainDomain}).</p>
+          : connector.state === 'ready'
+            ? matchedAccounts.length > 1
+              ? <p>This domain appears in multiple connected accounts. Review the matching accounts below before proceeding.</p>
+              : <p>No connected cPanel account contains this website's domain. Add the token for the cPanel account that hosts it.</p>
+            : connector.message
+              ? <p>{connector.message}</p>
+              : <p>Connect the existing cPanel account for this website below.</p>}
+      </section>
+      {connector.configured && <section className="repair-connector-setup" aria-labelledby="repair-connector-title">
+        <h3 id="repair-connector-title">Connect an existing cPanel account</h3>
+        <p>Select the WHM server that hosts the account. Add one token per cPanel account—not per domain. The app tests the token, reads that account's domain list, then stores the token encrypted on the API server.</p>
+        <form onSubmit={addCpanelConnector}>
+          <label>WHM server<select required value={cpanelServerId} onChange={(event) => setCpanelServerId(event.target.value)} disabled={connectorBusy}>
+            {connector.servers.map((server) => <option value={server.id} key={server.id}>{server.label}</option>)}
+          </select></label>
+          <label>cPanel username<input required autoComplete="off" maxLength="16" pattern="[A-Za-z0-9_]{1,16}" value={cpanelUsername} onChange={(event) => setCpanelUsername(event.target.value)} disabled={connectorBusy} /></label>
+          <label>cPanel API token<input required type="password" autoComplete="new-password" value={apiToken} onChange={(event) => setApiToken(event.target.value)} disabled={connectorBusy} /></label>
+          <button className="secondary" type="submit" disabled={connectorBusy || !cpanelServerId || !cpanelUsername || !apiToken} aria-busy={connectorBusy}>{connectorBusy ? 'Testing and saving…' : 'Test and connect account'}</button>
+        </form>
+        <p className="repair-token-warning">A cPanel API token can act with that account's API permissions. It is not a read-only token; the app currently only checks the account's domains.</p>
+        {connectorError && <p className="repair-connector-error" role="alert">{connectorError}</p>}
+        {connector.accounts.length > 0 && <ul className="repair-connector-list" aria-label="Connected cPanel accounts">
+          {connector.accounts.map((account) => <li key={`${account.serverId}:${account.username}`}>
+            <span><strong>{account.serverLabel} · <code>{account.username}</code></strong><small>{account.domains.join(', ')}</small></span>
+            <button type="button" className="secondary" onClick={() => removeCpanelConnector(account.serverId, account.username)} disabled={connectorBusy}>Remove</button>
+          </li>)}
+        </ul>}
+      </section>}
+      <section className="repair-findings" aria-labelledby="repair-findings-title">
+        <h3 id="repair-findings-title">Issues from the latest Site Check</h3>
+        {issues.length
+          ? <ul>{issues.map((issue, index) => <li key={`${index}-${issue}`}>{issue}</li>)}</ul>
+          : <p>No issue details are available in the latest check.</p>}
+        {check?.finishedAt && <small>Checked {new Date(check.finishedAt).toLocaleString()}</small>}
+      </section>
+      <h3>Next steps</h3>
+      <ul className="repair-access-list">
+        <li>Set the trusted cPanel server list and encryption key in the API server environment, then connect each existing cPanel account here.</li>
+        <li>After server-side diagnostics and repair actions are implemented, the app can propose a specific change for your approval.</li>
+        <li>You review and approve each proposed change; the app then verifies the site again.</li>
+      </ul>
+      <p className="repair-access-safety">No server-side diagnosis or repair has run. Connecting a cPanel account does not change WHM ownership or modify the website.</p>
+      <div className="repair-workspace-actions">
+        <button className="secondary" type="button" onClick={onBack}>Back to Site Check</button>
+        <button className="primary" type="button" onClick={onRunCheck} disabled={!website.active}>Run Site Check again</button>
+      </div>
+    </div>
+  </section>
 }
 
 function PauseChecksDialog({ website, onCancel, onSubmit }) {
@@ -1116,6 +1271,8 @@ function App() {
   const location = useLocation()
   const navigate = useNavigate()
   const routePath = location.pathname.replace(/\/+$/, '') || '/'
+  const repairPathMatch = routePath.match(/^\/repairs\/([^/]+)$/)
+  const repairWebsiteId = repairPathMatch?.[1] || null
   const activeTab = routePath === APP_ROUTES.domainHosting
     ? 'domain-hosting'
     : routePath === APP_ROUTES.traffic
@@ -2350,7 +2507,7 @@ function App() {
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark')
   const signOut = () => { localStorage.removeItem('monitor_token'); setToken(null) }
 
-  if (![APP_ROUTES.siteCheck, APP_ROUTES.domainHosting, APP_ROUTES.traffic].includes(routePath)) return <Navigate to={APP_ROUTES.siteCheck} replace />
+  if (![APP_ROUTES.siteCheck, APP_ROUTES.domainHosting, APP_ROUTES.traffic].includes(routePath) && !repairPathMatch) return <Navigate to={APP_ROUTES.siteCheck} replace />
 
   if (!token) return <main className="login-shell">
     <div className="login-panel">
@@ -2468,6 +2625,15 @@ function App() {
         setToolsOpen(true)
       }}
       workerOnline={dashboard.stats.worker?.status === 'online'}
+    /> : repairPathMatch ? <RepairWorkspacePage
+      website={dashboard.websites.find((website) => website._id === repairWebsiteId)}
+      loading={loading}
+      request={request}
+      onBack={() => navigate(APP_ROUTES.siteCheck)}
+      onRunCheck={() => {
+        const website = dashboard.websites.find((item) => item._id === repairWebsiteId)
+        if (website) runWebsiteCheck(website)
+      }}
     /> : <>
     {activeTab === 'site-check' && <section className="sc-overview" ref={siteIntroRef} aria-label="Site Check overview">
       <div className="sc-ov-top">
@@ -2669,6 +2835,7 @@ function App() {
             onOpenPaused={setPauseReasonWebsite}
             onManageChecks={openChecksDialog}
             onOpenDomainHosting={navigateDomainHosting}
+            onOpenRepair={(website) => navigate(`/repairs/${encodeURIComponent(website._id)}`)}
           />)}
           {!loading && !dashboard.websites.length && <p className="muted empty">No websites yet. Add your first monitored site.</p>}
           {!loading && dashboard.websites.length > 0 && (progressFilter || summaryFilter || issueFilter) && !listedWebsites.length && <p className="muted empty">{progressFilter ? `No websites are currently ${progressFilter}.` : 'No websites match these filters.'}</p>}
